@@ -50,6 +50,7 @@ namespace
 void TurnManager::Initialize(PlayerType initialTurn)
 {
     m_previousTurn = initialTurn;
+    m_lastKnownSteps = 0;
     m_noticeText = L"";
     m_noticeTimer = 0.0f;
 }
@@ -91,28 +92,24 @@ void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, 
         }
     }
 
-    // 前フレームの残り歩数を記憶して、ダイスが着地した瞬間（0 -> 1〜3）を検出する
-    static int s_lastKnownSteps = 0;
-
     PlayerType currentTurn = gameLogic.GetCurrentTurn();
     if (HasTurnChanged(currentTurn))
     {
-        //gameLogic.SetRemainingSteps(0);
-        s_lastKnownSteps = 0;
+        m_lastKnownSteps = 0;
         std::wstring notice = (currentTurn == myPlayerType) ? L"あなたのターン" : L"あいてのターン";
         TriggerNotice(notice, TurnManagerConstants::DEFAULT_NOTICE_DURATION, &logManager);
     }
 
     // オフラインCPU対戦時のみ、ダイスが振り終わって残り歩数が 0 -> 1以上 に増えた瞬間を検出してログ出力
     int currentSteps = gameLogic.GetRemainingSteps();
-    if (!isNetworkConnected && s_lastKnownSteps == 0 && currentSteps > 0)
+    if (!isNetworkConnected && m_lastKnownSteps == 0 && currentSteps > 0)
     {
         if (currentTurn == PlayerType::Player2)
         {
             logManager.AddLogFormat(L"あいてがダイスを振り【%d】が出ました", currentSteps);
         }
     }
-    s_lastKnownSteps = currentSteps;
+    m_lastKnownSteps = currentSteps;
 
     if (!isNetworkConnected && currentTurn == PlayerType::Player2)
     {
@@ -124,7 +121,7 @@ void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, 
         ai.Update(gameLogic, dt);
 
         int stepsAfter = gameLogic.GetRemainingSteps();
-        s_lastKnownSteps = stepsAfter;
+        m_lastKnownSteps = stepsAfter;
 
         // CPUがコマを移動した瞬間を検出して詳細ログを出力
         if (stepsAfter < stepsBefore && stepsBefore > 0)

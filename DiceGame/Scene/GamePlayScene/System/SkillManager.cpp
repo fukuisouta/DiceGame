@@ -98,6 +98,7 @@ void SkillManager::ProcessPlayerSkillClick(SkillCard& card, GamePlaySceneBase* s
             card.isUsed = true;
             m_isDoubleRollActive = false;
             scene->ResetMoveState();
+            scene->UnlockRollButton();
 
             gameLogic.ResetDiceRollState();
             gameLogic.StartTurn();
@@ -139,9 +140,8 @@ void SkillManager::ProcessRemoteSkillClick(SkillType skillType, GamePlaySceneBas
         case SkillType::ReRoll:
             m_isDoubleRollActive = false;
             scene->ResetMoveState();
-
+            // リモート側ではローカルのランダムロールを回さず、相手の着地結果(SC_DiceResult)を待つ
             gameLogic.ResetDiceRollState();
-            gameLogic.StartTurn();
 
             scene->TriggerTurnNotice(L"あいてがスキル「再振」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
             scene->AddLog(L"あいてがスキル「再振」を使用しました");
@@ -176,7 +176,7 @@ void SkillManager::ProcessRemoteSkillClick(SkillType skillType, GamePlaySceneBas
 }
 
 // 蘇生スキルの実行処理
-void SkillManager::ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
+bool SkillManager::ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
                                       PlayerType myPlayerType)
 {
     if (gameLogic.RevivePieceAt(myPlayerType, targetX, targetY))
@@ -191,7 +191,9 @@ void SkillManager::ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBas
         }
         m_isReviveSelecting = false;
         scene->AddLog(L"自分の駒を復帰させました");
+        return true;
     }
+    return false;
 }
 
 // CPU（2P）のスキル自動使用思考ロジック

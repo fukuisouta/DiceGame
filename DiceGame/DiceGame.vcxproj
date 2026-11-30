@@ -200,6 +200,10 @@
     <ClInclude Include="Network\NetworkPackets.h" />
     <ClInclude Include="Network\NetworkUI.h" />
     <ClInclude Include="SceneModelManager\SceneModelManager.h" />
+    <ClInclude Include="Scene\EditorScene\EditorCameraController.h" />
+    <ClInclude Include="Scene\EditorScene\EditorContext.h" />
+    <ClInclude Include="Scene\EditorScene\EditorGuiPanel.h" />
+    <ClInclude Include="Scene\EditorScene\EditorObjectManager.h" />
     <ClInclude Include="Scene\EditorScene\EditorScene.h" />
     <ClInclude Include="Framework\ObjectData.h" />
     <ClInclude Include="Framework\SceneSerializer.h" />
@@ -227,6 +231,7 @@
     <ClInclude Include="pch.h" />
     <ClInclude Include="Common\StepTimer.h" />
     <ClInclude Include="Scene\BaseScene\BaseScene.h" />
+    <ClInclude Include="Scene\EditorScene\EditorSceneRenderer.h" />
     <ClInclude Include="Scene\GamePlayScene\Base\AdvanceGamePlayScene.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraController.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraManager.h" />
@@ -271,6 +276,9 @@
     <ClCompile Include="Network\NetworkManager.cpp" />
     <ClCompile Include="Network\NetworkUI.cpp" />
     <ClCompile Include="SceneModelManager\SceneModelManager.cpp" />
+    <ClCompile Include="Scene\EditorScene\EditorCameraController.cpp" />
+    <ClCompile Include="Scene\EditorScene\EditorGuiPanel.cpp" />
+    <ClCompile Include="Scene\EditorScene\EditorObjectManager.cpp" />
     <ClCompile Include="Scene\EditorScene\EditorScene.cpp" />
     <ClCompile Include="Game.cpp" />
     <ClCompile Include="ImaseLib\CollisionRenderer.cpp" />
@@ -332,6 +340,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="Scene\BaseScene\BaseScene.cpp" />
+    <ClCompile Include="Scene\EditorScene\EditorSceneRenderer.cpp" />
     <ClCompile Include="Scene\GamePlayScene\Base\AdvanceGamePlayScene.cpp" />
     <ClCompile Include="Scene\GamePlayScene\env\CameraManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\DiceBattleAI.cpp" />

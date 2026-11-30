@@ -60,7 +60,8 @@ public:
                                  bool hasMovedThisTurn, PlayerType enemyPlayerType, int targetX = -1, int targetY = -1);
 
     // 蘇生スキルを実行し、対象プレイヤーの初期陣地へコマを復帰させる関数
-    void ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
+    // 戻り値: 蘇生に成功した場合 true
+    bool ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
                             PlayerType myPlayerType);
 
     // CPU（2P）の手札状況に応じたスキル使用判定ロジックを実行する関数

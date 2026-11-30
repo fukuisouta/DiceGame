@@ -1,21 +1,37 @@
 ﻿#include "pch.h"
 #include "SoundManager.h"
-#include <windows.h>
-#include <direct.h>
 
-// オーディオエンジンの初期化と音声ファイルのロード
+std::string SoundManager::ToKey(BGMType type)
+{
+    switch (type)
+    {
+        case BGMType::Title:
+            return "BGM_Title";
+        case BGMType::Select:
+            return "BGM_Select";
+        case BGMType::Lobby:
+            return "BGM_Lobby";
+        case BGMType::Play:
+            return "BGM_Play";
+        default:
+            return "BGM_Unknown";
+    }
+}
+
+std::string SoundManager::ToKey(SEType type)
+{
+    switch (type)
+    {
+        case SEType::DiceRoll:
+            return "SE_DiceRoll";
+        default:
+            return "SE_Unknown";
+    }
+}
+
+// DirectXTKオーディオエンジンの初期化
 bool SoundManager::Initialize()
 {
-    // デバッグ確認用に現在の作業ディレクトリを出力
-    char cwd[SoundConstants::CWD_BUFFER_SIZE];
-    if (_getcwd(cwd, sizeof(cwd)) != nullptr)
-    {
-        OutputDebugStringA("[SoundManager] Current Directory: ");
-        OutputDebugStringA(cwd);
-        OutputDebugStringA("\n");
-    }
-
-    // デバッグビルド時はデバッグ用オーディオエンジンフラグを設定
     DirectX::AUDIO_ENGINE_FLAGS eflags = DirectX::AudioEngine_Default;
 #if defined(_DEBUG)
     eflags |= DirectX::AudioEngine_Debug;
@@ -24,58 +40,20 @@ bool SoundManager::Initialize()
     try
     {
         m_audioEngine = std::make_unique<DirectX::AudioEngine>(eflags);
-        OutputDebugStringA("[SoundManager] AudioEngine 生成成功\n");
+        return true;
     }
     catch (...)
     {
-        OutputDebugStringA("[SoundManager] AudioEngine の生成に失敗しました。(COM未初期化等の可能性)\n");
+        OutputDebugStringA("[SoundManager] AudioEngine の生成に失敗しました。\n");
         return false;
     }
-
-    // 音声ファイルを個別に読み込んでマップへ割り当てるヘルパーラムダ関数
-    auto LoadSound = [this](const wchar_t* path, auto& map, auto type, const char* debugName)
-    {
-        try
-        {
-            map[type] = std::make_unique<DirectX::SoundEffect>(m_audioEngine.get(), path);
-            OutputDebugStringA("[SoundManager] 読み込み成功: ");
-            OutputDebugStringA(debugName);
-            OutputDebugStringA("\n");
-        }
-        catch (const std::exception& e)
-        {
-            OutputDebugStringA("[SoundManager] 読み込み例外 (");
-            OutputDebugStringA(debugName);
-            OutputDebugStringA("): ");
-            OutputDebugStringA(e.what());
-            OutputDebugStringA("\n");
-        }
-        catch (...)
-        {
-            OutputDebugStringA("[SoundManager] 読み込み失敗 (");
-            OutputDebugStringA(debugName);
-            OutputDebugStringA("): フォーマット不正またはファイル不在\n");
-        }
-    };
-
-    // --- BGMリソースの読み込み ---
-    LoadSound(L"Resources/Sounds/TitleBGM.wav", m_bgmMap, BGMType::Title, "TitleBGM");
-    LoadSound(L"Resources/Sounds/SelectBGM.wav", m_bgmMap, BGMType::Select, "SelectBGM");
-    LoadSound(L"Resources/Sounds/PlayBGM.wav", m_bgmMap, BGMType::Play, "PlayBGM");
-    LoadSound(L"Resources/Sounds/LobbyBGM.wav", m_bgmMap, BGMType::Lobby, "LobbyBGM");
-
-    // --- SEリソースの読み込み ---
-    LoadSound(L"Resources/Sounds/DiceRoll.wav", m_seMap, SEType::DiceRoll, "DiceRoll");
-
-    return true;
 }
 
-// 毎フレームのオーディオエンジン更新処理
+// 毎フレームのオーディオエンジン状態更新
 void SoundManager::Update()
 {
     if (m_audioEngine && !m_audioEngine->Update())
     {
-        // クリティカルエラー発生時のログ出力
         if (m_audioEngine->IsCriticalError())
         {
             OutputDebugStringA("[SoundManager] AudioEngine Critical Error!\n");
@@ -83,11 +61,47 @@ void SoundManager::Update()
     }
 }
 
-// 指定した種類のBGMを再生
-void SoundManager::PlayBGM(BGMType type, bool loop, float volume)
+// 指定したキー名でBGM音源ファイルをロードして登録
+bool SoundManager::LoadBGM(const std::string& key, const std::wstring& filePath)
 {
-    // 同一BGMが既に再生中の場合は処理をスキップ
-    if (m_isPlaying && m_currentBGM == type && m_currentBGMInstance)
+    if (!m_audioEngine)
+        return false;
+
+    try
+    {
+        m_bgmMap[key] = std::make_unique<DirectX::SoundEffect>(m_audioEngine.get(), filePath.c_str());
+        return true;
+    }
+    catch (...)
+    {
+        OutputDebugStringA(("[SoundManager] BGM読み込み失敗: " + key + "\n").c_str());
+        return false;
+    }
+}
+
+// 指定したキー名でSE音源ファイルをロードして登録
+bool SoundManager::LoadSE(const std::string& key, const std::wstring& filePath)
+{
+    if (!m_audioEngine)
+        return false;
+
+    try
+    {
+        m_seMap[key] = std::make_unique<DirectX::SoundEffect>(m_audioEngine.get(), filePath.c_str());
+        return true;
+    }
+    catch (...)
+    {
+        OutputDebugStringA(("[SoundManager] SE読み込み失敗: " + key + "\n").c_str());
+        return false;
+    }
+}
+
+// 指定したキー名のBGMを再生
+void SoundManager::PlayBGM(const std::string& key, bool loop, float volume)
+{
+    // 同一BGMが既に再生中の場合は再スタートせず継続する
+    if (m_isPlaying && m_currentBGMKey == key && m_currentBGMInstance)
     {
         if (m_currentBGMInstance->GetState() == DirectX::SoundState::PLAYING)
             return;
@@ -95,8 +109,7 @@ void SoundManager::PlayBGM(BGMType type, bool loop, float volume)
 
     StopBGM();
 
-    // 音源マップから検索して再生インスタンスを生成
-    auto it = m_bgmMap.find(type);
+    auto it = m_bgmMap.find(key);
     if (it != m_bgmMap.end() && it->second)
     {
         m_currentBGMInstance = it->second->CreateInstance();
@@ -104,15 +117,49 @@ void SoundManager::PlayBGM(BGMType type, bool loop, float volume)
         {
             m_currentBGMInstance->SetVolume(volume);
             m_currentBGMInstance->Play(loop);
-            m_currentBGM = type;
+            m_currentBGMKey = key;
             m_isPlaying = true;
-            OutputDebugStringA("[SoundManager] BGM再生開始\n");
         }
     }
     else
     {
-        OutputDebugStringA("[SoundManager] 指定されたBGMデータが見つかりません。\n");
+        OutputDebugStringA(("[SoundManager] 未登録のBGMキーです: " + key + "\n").c_str());
     }
+}
+
+// 指定したキー名のSEをワンショット再生
+void SoundManager::PlaySE(const std::string& key, float volume)
+{
+    auto it = m_seMap.find(key);
+    if (it != m_seMap.end() && it->second)
+    {
+        it->second->Play(volume, SoundConstants::SND_DEFAULT_PITCH, SoundConstants::SND_DEFAULT_PAN);
+    }
+    else
+    {
+        OutputDebugStringA(("[SoundManager] 未登録のSEキーです: " + key + "\n").c_str());
+    }
+}
+
+// enum版互換オーバーロード
+bool SoundManager::LoadBGM(BGMType type, const std::wstring& filePath)
+{
+    return LoadBGM(ToKey(type), filePath);
+}
+
+bool SoundManager::LoadSE(SEType type, const std::wstring& filePath)
+{
+    return LoadSE(ToKey(type), filePath);
+}
+
+void SoundManager::PlayBGM(BGMType type, bool loop, float volume)
+{
+    PlayBGM(ToKey(type), loop, volume);
+}
+
+void SoundManager::PlaySE(SEType type, float volume)
+{
+    PlaySE(ToKey(type), volume);
 }
 
 // 現在再生中のBGMを停止
@@ -124,21 +171,7 @@ void SoundManager::StopBGM()
         m_currentBGMInstance.reset();
     }
     m_isPlaying = false;
-}
-
-// 指定した種類のSEをワンショット再生
-void SoundManager::PlaySE(SEType type, float volume)
-{
-    auto it = m_seMap.find(type);
-    if (it != m_seMap.end() && it->second)
-    {
-        // マクロ衝突回避用に改名された定数 (SND_DEFAULT_PITCH / SND_DEFAULT_PAN) を使用
-        it->second->Play(volume, SoundConstants::SND_DEFAULT_PITCH, SoundConstants::SND_DEFAULT_PAN);
-    }
-    else
-    {
-        OutputDebugStringA("[SoundManager] 指定されたSEデータが見つかりません。\n");
-    }
+    m_currentBGMKey.clear();
 }
 
 // 再生中のBGM音量を変更
@@ -157,4 +190,12 @@ void SoundManager::SetMasterVolume(float volume)
     {
         m_audioEngine->SetMasterVolume(volume);
     }
+}
+
+// 再生停止および全音源リソースの解放
+void SoundManager::ClearAll()
+{
+    StopBGM();
+    m_bgmMap.clear();
+    m_seMap.clear();
 }

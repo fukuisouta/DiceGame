@@ -48,12 +48,10 @@ namespace
             }
             else if (ch <= 0x007F)
             {
-                // ASCII（半角英数字・記号・スペース）
                 curW += ChatLogStyle::HALFWIDTH_CHAR_W;
             }
             else
             {
-                // 日本語・全角記号
                 curW += ChatLogStyle::FULLWIDTH_CHAR_W;
             }
         }
@@ -70,6 +68,8 @@ void GameLogManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     m_isButtonHovered = false;
     m_scrollY = 0.0f;
     m_maxScrollY = 0.0f;
+    m_lastScrollWheel = 0;
+    m_hasInitScrollWheel = false;
 
     DirectX::CreateWICTextureFromFile(device, L"Resources/Textures/LOG.png", nullptr,
                                       m_logButtonTexture.ReleaseAndGetAddressOf());
@@ -80,7 +80,6 @@ void GameLogManager::AddLog(const std::wstring& message)
 {
     LogEntry entry;
 
-    // 先頭文字列から発言者（自分／相手／システム）を自動判定
     if (message.rfind(L"あなた", 0) == 0)
     {
         entry.speaker = LogSpeaker::Self;
@@ -94,7 +93,6 @@ void GameLogManager::AddLog(const std::wstring& message)
         entry.speaker = LogSpeaker::System;
     }
 
-    // 改行を整理しつつ1行の最大文字数で折り返す
     std::wstring wrapped;
     size_t currentChars = 0;
     size_t lineCount = 1;
@@ -144,9 +142,14 @@ void GameLogManager::Update(const DirectX::Mouse::State& mouseState, float scree
     m_isButtonHovered = (mouseState.x >= m_logButtonRect.left && mouseState.x <= m_logButtonRect.right &&
                          mouseState.y >= m_logButtonRect.top && mouseState.y <= m_logButtonRect.bottom);
 
-    static int lastScrollWheel = mouseState.scrollWheelValue;
-    int scrollDelta = mouseState.scrollWheelValue - lastScrollWheel;
-    lastScrollWheel = mouseState.scrollWheelValue;
+    if (!m_hasInitScrollWheel)
+    {
+        m_lastScrollWheel = mouseState.scrollWheelValue;
+        m_hasInitScrollWheel = true;
+    }
+
+    int scrollDelta = mouseState.scrollWheelValue - m_lastScrollWheel;
+    m_lastScrollWheel = mouseState.scrollWheelValue;
 
     if (m_showLogWindow && scrollDelta != 0)
     {
@@ -278,7 +281,6 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
     {
         const auto& entry = m_logs[i];
 
-        // 全角・半角を考慮した実ピクセル幅＋余裕分(+16px)で吹き出し幅を決定
         float textW = MeasureTextPixelWidth(entry.text) + 16.0f;
         float boxW = std::clamp(textW + ChatLogStyle::BUBBLE_PAD_X * 2.0f, ChatLogStyle::BUBBLE_MIN_WIDTH, maxBubbleW);
         float boxH =
@@ -321,7 +323,6 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
 
     float baseOffsetY = (totalContentH <= contentHeight) ? contentTop : (contentBottom - totalContentH + m_scrollY);
 
-    // --- 1. 背景パネル・ステータスバー・吹き出しポリゴンの一括描画 ---
     batchColor->Begin();
 
     DrawRect(0.0f, 0.0f, screenWidth, screenHeight, Vector4(0.0f, 0.0f, 0.0f, 0.45f));
@@ -330,7 +331,6 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
     DrawRect(panelX, panelY, panelW, panelH, Vector4(0.06f, 0.08f, 0.14f, 0.92f));
     DrawRect(panelX, panelY, panelW, ChatLogStyle::HEADER_HEIGHT, Vector4(0.12f, 0.16f, 0.28f, 0.98f));
 
-    // 手数・陣地状況ステータスバー背景
     DrawRect(panelX, statusBarY, panelW, ChatLogStyle::STATUS_BAR_HEIGHT, Vector4(0.09f, 0.12f, 0.20f, 0.96f));
     DrawRect(panelX, statusBarY + ChatLogStyle::STATUS_BAR_HEIGHT - 1.0f, panelW, 1.0f,
              Vector4(0.35f, 0.45f, 0.65f, 0.65f));
@@ -387,7 +387,6 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
 
     batchColor->End();
 
-    // --- 2. ヘッダータイトル・手数＆陣地状況・吹き出し内テキストの描画 ---
     debugRenderer.DrawText(Vector2(panelX + 20.0f, panelY + 10.0f), Vector4(0.9f, 0.95f, 1.0f, 1.0f),
                            L"BATTLE LOG  (ホイールでスクロール / LOGボタンで閉じる)");
 

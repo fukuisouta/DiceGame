@@ -163,7 +163,8 @@ void AdvanceGamePlayScene::OnModeUpdate(float dt, GameContext& gameContext)
 
                 m_skillManager.ProcessPlayerSkillClick(card, this, m_gameLogic, hasMoved, m_myPlayerType);
 
-                if (gameContext.networkManager.IsConnected())
+                // Revive はマス選択確定時に送信するため、ここでは送信しない
+                if (gameContext.networkManager.IsConnected() && card.type != SkillType::Revive)
                 {
                     gameContext.networkManager.SendSkillUse(static_cast<uint8_t>(card.type));
                     if (gameContext.networkManager.GetAssignedPlayerType() == 1)
@@ -181,14 +182,28 @@ bool AdvanceGamePlayScene::IsModeSelectingTarget() const
     return m_skillManager.IsReviveSelecting();
 }
 
-void AdvanceGamePlayScene::OnModeGridClicked(int gridX, int gridY)
+void AdvanceGamePlayScene::OnModeGridClicked(int gridX, int gridY, GameContext& gameContext)
 {
     if (m_skillManager.IsReviveSelecting())
     {
-        if (gridX >= 0 && gridX < DiceBattleGame::BOARD_WIDTH &&
-            (gridY == AdvanceSceneConstants::REVIVE_GRID_Y_MIN || gridY == AdvanceSceneConstants::REVIVE_GRID_Y_MAX))
+        int minY =
+            m_isClient ? AdvanceSceneConstants::P2_REVIVE_GRID_Y_MIN : AdvanceSceneConstants::P1_REVIVE_GRID_Y_MIN;
+        int maxY =
+            m_isClient ? AdvanceSceneConstants::P2_REVIVE_GRID_Y_MAX : AdvanceSceneConstants::P1_REVIVE_GRID_Y_MAX;
+
+        if (gridX >= 0 && gridX < DiceBattleGame::BOARD_WIDTH && gridY >= minY && gridY <= maxY)
         {
-            m_skillManager.ExecuteReviveSkill(gridX, gridY, this, m_gameLogic, m_myPlayerType);
+            if (m_skillManager.ExecuteReviveSkill(gridX, gridY, this, m_gameLogic, m_myPlayerType))
+            {
+                if (gameContext.networkManager.IsConnected())
+                {
+                    gameContext.networkManager.SendSkillUse(static_cast<uint8_t>(SkillType::Revive), gridX, gridY);
+                    if (gameContext.networkManager.GetAssignedPlayerType() == 1)
+                    {
+                        SendHostWorldSync(gameContext);
+                    }
+                }
+            }
         }
     }
 }
@@ -207,7 +222,7 @@ void AdvanceGamePlayScene::OnModeRender2D(ID3D11DeviceContext* context, float sc
 
     if (m_skillManager.IsReviveSelecting())
         debugRenderer.DrawText({AdvanceStyleConstants::DEBUG_TEXT_POS_X, AdvanceStyleConstants::DEBUG_TEXT_POS_Y},
-                               L"下2行の空きマスを選択して駒を蘇生してください（ESCでキャンセル）");
+                               L"自陣2行の空きマスを選択して駒を蘇生してください");
 
     if (m_skillManager.IsDoubleRollActive() && m_gameLogic.GetRemainingSteps() > 0)
     {

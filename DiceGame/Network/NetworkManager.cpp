@@ -202,10 +202,26 @@ void NetworkManager::Update()
 
 bool NetworkManager::SendPacket(const void* packetData, uint16_t size)
 {
-    if (!m_isConnected || m_peerSocket == INVALID_SOCKET)
+    if (!m_isConnected || m_peerSocket == INVALID_SOCKET || size == 0)
         return false;
-    int bytesSent = send(m_peerSocket, reinterpret_cast<const char*>(packetData), size, 0);
-    return (bytesSent != SOCKET_ERROR);
+
+    const char* ptr = reinterpret_cast<const char*>(packetData);
+    uint16_t totalSent = 0;
+    while (totalSent < size)
+    {
+        int sent = send(m_peerSocket, ptr + totalSent, size - totalSent, 0);
+        if (sent == SOCKET_ERROR)
+        {
+            int err = WSAGetLastError();
+            if (err == WSAEWOULDBLOCK)
+                continue;
+            return false;
+        }
+        if (sent == 0)
+            return false;
+        totalSent += static_cast<uint16_t>(sent);
+    }
+    return true;
 }
 
 bool NetworkManager::PopPacket(std::vector<uint8_t>& outPacket)

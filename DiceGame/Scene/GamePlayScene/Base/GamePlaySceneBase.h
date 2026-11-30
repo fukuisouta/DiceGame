@@ -111,7 +111,7 @@ protected:
     virtual void OnModeRender2D(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
                                 GameContext& gameContext) = 0;
     virtual bool IsModeSelectingTarget() const = 0;
-    virtual void OnModeGridClicked(int gridX, int gridY) = 0;
+    virtual void OnModeGridClicked(int gridX, int gridY, GameContext& gameContext) = 0;
 
     void SendHostWorldSync(GameContext& gameContext);
     void LoadSceneFromJson(GameContext& gameContext, const std::string& filePath);
@@ -119,7 +119,6 @@ protected:
     std::vector<MovableTileInfo> GetMovableTiles() const;
 
 private:
-
     void RenderFirstTurnSpotlight(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                                   const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj);
 
@@ -129,7 +128,7 @@ private:
     DirectX::SimpleMath::Vector3 m_p2FirstTargetPos;
     float m_firstRollTotalDuration = 1.2f;
     float m_spotlightAlpha = 0.0f;
-   
+
     void StartFirstTurnRoll(GameContext& gameContext);
     void UpdateFirstTurnPhase(float dt, GameContext& gameContext);
     static DirectX::SimpleMath::Quaternion GetDiceFaceRotation(int face);

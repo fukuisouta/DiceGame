@@ -30,7 +30,7 @@ Game::Game() noexcept(false)
 
 Game::~Game()
 {
-    //  終了時に安全に強制切断してソケット破棄
+    // 終了時に安全に強制切断してソケット破棄
     m_networkManager.ForceDisconnect();
 
     ImGui_ImplDX11_Shutdown();
@@ -40,7 +40,13 @@ Game::~Game()
 
 void Game::Initialize(HWND window, int width, int height)
 {
-    SoundManager::GetInstance().Initialize();
+    auto& sound = SoundManager::GetInstance();
+    sound.Initialize();
+    sound.LoadBGM(BGMType::Title, L"Resources/Sounds/TitleBGM.wav");
+    sound.LoadBGM(BGMType::Select, L"Resources/Sounds/SelectBGM.wav");
+    sound.LoadBGM(BGMType::Lobby, L"Resources/Sounds/LobbyBGM.wav");
+    sound.LoadBGM(BGMType::Play, L"Resources/Sounds/PlayBGM.wav");
+    sound.LoadSE(SEType::DiceRoll, L"Resources/Sounds/DiceRoll.wav");
 
     m_networkManager.Initialize();
 
@@ -62,7 +68,6 @@ void Game::Initialize(HWND window, int width, int height)
     m_sceneManager.RegisterScene<LobbyScene>(SceneId::LobbyScene);
     m_sceneManager.RegisterScene<MultiSearchScene>(SceneId::MultiSearchScene);
 
-
     m_gameContext.emplace(m_timer, *m_deviceResources, m_keyboardTracker, m_mouseButtonTracker, *m_states,
                           *m_debugRenderer, m_networkManager);
 
@@ -81,6 +86,8 @@ void Game::Update(DX::StepTimer const& timer)
 {
     float elapsedTime = float(timer.GetElapsedSeconds());
     elapsedTime;
+
+    SoundManager::GetInstance().Update();
 
     auto keyboard = Keyboard::Get().GetState();
     m_keyboardTracker.Update(keyboard);
@@ -199,7 +206,6 @@ void Game::CreateDeviceDependentResources()
     ImGui::CreateContext();
     ImGui::StyleColorsDark();
 
-  
     ImGuiIO& io = ImGui::GetIO();
     ImFont* font = io.Fonts->AddFontFromFileTTF("Resources/Font/LightNovelPOPv2.otf", 20.0f, nullptr,
                                                 io.Fonts->GetGlyphRangesJapanese());

@@ -754,6 +754,10 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
     if (!m_dropAnimator.IsFinished())
     {
         m_dropAnimator.Update(dt);
+        if (m_dropAnimator.IsFinished())
+        {
+            SendHostWorldSync(gameContext);
+        }
         return;
     }
 
@@ -971,7 +975,7 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
                 !m_logManager.IsButtonHovered() && !m_uiController.IsDiceCheckBtnHovered() &&
                 !m_uiController.IsCameraBtnHovered())
             {
-                OnModeGridClicked(hoveredGridX, hoveredGridY);
+                OnModeGridClicked(hoveredGridX, hoveredGridY, gameContext);
             }
         }
         else if (!m_gameLogic.IsAnyPieceMoving() && !m_gameLogic.IsWaitingForRoll())

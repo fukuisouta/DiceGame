@@ -38,10 +38,11 @@ protected:
     }
 
     // マス目クリック判定（オリジナルモードでは特殊なマス操作はなし）
-    void OnModeGridClicked(int gridX, int gridY) override
+    void OnModeGridClicked(int gridX, int gridY, GameContext& gameContext) override
     {
         (void)gridX;
         (void)gridY;
+        (void)gameContext;
     }
 
 private:

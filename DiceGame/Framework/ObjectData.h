@@ -29,6 +29,7 @@ struct RigidBodyComponent
     DirectX::SimpleMath::Vector3 force = {0.0f, 0.0f, 0.0f};    // フレーム内で加算された累積外力ベクトル
 
     // 累積外力ベクトルに新たな力を加算する関数
+    // 引数 f: 加算する外力ベクトル
     void AddForce(const DirectX::SimpleMath::Vector3& f)
     {
         force += f;
@@ -58,7 +59,7 @@ struct SceneData
 struct PlacedObject
 {
     std::string name;            // エディタのヒエラルキー等で表示するオブジェクト名
-    std::string cmoFileName;     // ロード元のCMOモデルファイルパス
+    std::string cmoFileName;     // ロード元のCMOモデルファイルパス（または2D画像ファイル名）
     std::string tag = "Default"; // オブジェクトの識別タグ名
 
     DirectX::SimpleMath::Vector3 position = {0.0f, 0.0f, 0.0f};       // ワールド空間上の位置座標

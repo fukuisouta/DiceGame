@@ -161,10 +161,33 @@ void PieceMovementController::Update(const Mouse::State& mouseState, const Mouse
             const auto* piece = gameLogic.GetPieceAt(hoveredGridX, hoveredGridY);
             if (piece && piece->owner == myPlayerType)
             {
+                // 自分のコマをクリックした場合は選択対象を切り替え
                 m_cursorX = hoveredGridX;
                 m_cursorY = hoveredGridY;
                 m_selectedX = hoveredGridX;
                 m_selectedY = hoveredGridY;
+            }
+            else if (m_selectedX != MovementConstants::UNSELECTED_INDEX)
+            {
+                // 空きマスまたは敵コマをクリックした場合、移動可能マスに含まれていれば移動実行（王のワープ等）
+                auto validTiles = GetMovableTiles(gameLogic);
+                bool isValidClickMove = false;
+                for (const auto& tile : validTiles)
+                {
+                    if (tile.gridX == hoveredGridX && tile.gridY == hoveredGridY)
+                    {
+                        isValidClickMove = true;
+                        break;
+                    }
+                }
+
+                if (isValidClickMove)
+                {
+                    std::wstring noticeText;
+                    float noticeTimer = 0.0f;
+                    ExecuteMove(m_selectedX, m_selectedY, hoveredGridX, hoveredGridY, false, gameLogic, logManager,
+                                gameContext, noticeText, noticeTimer);
+                }
             }
         }
     }
