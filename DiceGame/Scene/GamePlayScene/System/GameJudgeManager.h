@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <memory>
+#include <wrl/client.h>
 #include <d3d11.h>
 #include <CommonStates.h>
 #include <Effects.h>
@@ -16,6 +17,8 @@ namespace Imase
     class DebugRenderer;
 }
 
+class GameLogManager;
+
 // 勝敗判定マネージャー定数定義
 namespace JudgeConstants
 {
@@ -27,7 +30,6 @@ namespace JudgeConstants
 class GameJudgeManager
 {
 public:
-    // 勝敗結果の状態
     enum class ResultState
     {
         None, // 試合進行中
@@ -36,7 +38,6 @@ public:
         Draw  // 引き分け
     };
 
-    // ダイアログ上の選択アクション
     enum class Action
     {
         None,
@@ -50,8 +51,8 @@ public:
     // 描画バッチやシェーダーリソースを初期化する関数
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // ゲーム全体の勝敗状態を評価・判定する関数
-    void JudgeGame(const DiceBattleGame& gameLogic, PlayerType myPlayerType);
+    // ゲーム全体の勝敗状態を評価・判定し、決着時に結果ログを出力する関数
+    void JudgeGame(const DiceBattleGame& gameLogic, PlayerType myPlayerType, GameLogManager* logManager = nullptr);
 
     // 勝敗結果を手動で設定する関数
     void SetResult(ResultState state)
@@ -73,13 +74,11 @@ public:
     void Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 float screenWidth, float screenHeight);
 
-    // 勝敗結果の状態を取得する関数
     ResultState GetResultState() const
     {
         return m_resultState;
     }
 
-    // 選択インデックスを取得する関数
     int GetSelectedIndex() const
     {
         return m_selectIndex;
@@ -96,4 +95,5 @@ private:
 
     std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch;
     std::unique_ptr<DirectX::BasicEffect> m_colorEffect;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_colorInputLayout;
 };

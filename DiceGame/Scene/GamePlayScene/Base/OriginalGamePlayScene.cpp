@@ -75,6 +75,7 @@ void OriginalGamePlayScene::OnModeUpdate(float dt, GameContext& gameContext)
 void OriginalGamePlayScene::OnModeRender2D(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
                                            GameContext& gameContext)
 {
+    (void)screenHeight;
     (void)context;
 
     if (gameContext.networkManager.IsConnected() && !IsMyTurn(gameContext))

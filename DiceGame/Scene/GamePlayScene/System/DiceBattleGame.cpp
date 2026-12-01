@@ -8,12 +8,6 @@
 using namespace DirectX;
 using namespace DirectX::SimpleMath;
 
-// スナップ計算用定数
-namespace DiceSnapConstants
-{
-    constexpr float SNAP_DOT_THRESHOLD = -100.0f;
-}
-
 // 歩数（1〜3）に応じた標準ダイス回転姿勢の取得（StepDice.h の面定義と完全一致）
 static Quaternion GetStepDiceQuaternion(int stepValue)
 {
@@ -46,43 +40,12 @@ Quaternion SnapToNearest90Degrees(const Quaternion& q)
 // スナップ姿勢から現在の上面出目を算出
 int GetFaceFromRotation(const Quaternion& rot)
 {
-    struct FaceVector
-    {
-        int number;
-        Vector3 localDir;
-    };
-
-    static const FaceVector faces[] = {
-        {3, Vector3(0.0f, 1.0f, 0.0f)},  // +Y
-        {4, Vector3(0.0f, -1.0f, 0.0f)}, // -Y
-        {2, Vector3(0.0f, 0.0f, 1.0f)},  // +Z
-        {5, Vector3(0.0f, 0.0f, -1.0f)}, // -Z
-        {1, Vector3(1.0f, 0.0f, 0.0f)},  // +X
-        {6, Vector3(-1.0f, 0.0f, 0.0f)}, // -X
-    };
-
     Quaternion normalizedRot = rot;
     normalizedRot.Normalize();
     Quaternion snappedRot = SnapToNearest90Degrees(normalizedRot);
 
-    Vector3 worldUp = Vector3(0.0f, 1.0f, 0.0f);
-    Quaternion invRot;
-    snappedRot.Inverse(invRot);
-    Vector3 localUp = Vector3::Transform(worldUp, invRot);
-
-    float maxDot = DiceSnapConstants::SNAP_DOT_THRESHOLD;
-    int bestFace = 1;
-
-    for (const auto& face : faces)
-    {
-        float dot = face.localDir.Dot(localUp);
-        if (dot > maxDot)
-        {
-            maxDot = dot;
-            bestFace = face.number;
-        }
-    }
-    return bestFace;
+    Dice tempDice;
+    return tempDice.GetTopFaceFromRotation(snappedRot);
 }
 
 // 初期化
@@ -111,9 +74,12 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     // 盤面の塗りカラーを未塗装で初期化
     m_tileColors.assign(m_boardHeight, std::vector<TileColor>(m_boardWidth, TileColor::None));
 
+    auto bindDiceSound = [](float volume) { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); };
+
     float cellSize = DiceBattleConstants::CELL_SIZE;
     float leftEdgeX = -(BOARD_WIDTH * cellSize * 0.5f) - 3.0f;
     m_stepDice.Initialize(device, context, "Resources/Models/hDice.cmo");
+    m_stepDice.SetOnPlaySoundCallback(bindDiceSound);
     m_stepDice.SetPosition(Vector3(leftEdgeX, -10.0f, -8.0f));
 
     auto AddPiece = [&](PlayerType owner, PieceType type, int gx, int gy)
@@ -141,6 +107,8 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
         }
 
         piece.diceInstance->Initialize(device, context, modelPath);
+        piece.diceInstance->SetOnPlaySoundCallback(bindDiceSound);
+
         Vector3 initialPos = GridToWorldPosition(gx, gy);
         piece.diceInstance->SetPosition(initialPos);
 
@@ -771,6 +739,9 @@ void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, 
     }
 
     piece.diceInstance->Initialize(m_device, m_context, modelPath);
+    piece.diceInstance->SetOnPlaySoundCallback([](float volume)
+                                               { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); });
+
     Vector3 initialPos = GridToWorldPosition(x, y);
     piece.diceInstance->SetPosition(initialPos);
 

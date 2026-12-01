@@ -1,7 +1,7 @@
 ﻿#include "pch.h"
 #include "NetworkLobbyUI.h"
 #include "GameContext.h"
-#include "Network/NetworkManager.h"
+#include "Framework/NetworkManager.h"
 #include "imgui.h"
 #include <cstring>
 #include <algorithm>

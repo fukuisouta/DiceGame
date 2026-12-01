@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <string>
 #include <DirectXMath.h>
 #include <SimpleMath.h>
 #include <Keyboard.h>
@@ -8,7 +9,6 @@
 // カメラマネージャー用定数定義
 namespace CameraManagerConstants
 {
-    // マクロ衝突を避けるため CAM_ などの接頭辞を付与
     constexpr float CAM_DEFAULT_PITCH = 48.0f;    // 標準アングルの見下ろし仰角（度）
     constexpr float CAM_DEFAULT_DISTANCE = 30.0f; // 標準アングルの注視点からの距離
     constexpr float TOP_DOWN_PITCH = 85.0f;       // 真上俯瞰視点の見下ろし仰角（度）
@@ -25,6 +25,10 @@ namespace CameraManagerConstants
 
     constexpr float DEFAULT_EYE_Y = 22.0f;
     constexpr float DEFAULT_EYE_Z = -20.0f;
+
+    constexpr float DEFAULT_FOV_DEG = 45.0f;
+    constexpr float DEFAULT_NEAR_PLANE = 0.1f;
+    constexpr float DEFAULT_FAR_PLANE = 1000.0f;
 }
 
 class CameraManager
@@ -37,8 +41,11 @@ public:
                     float defaultDistance = CameraManagerConstants::CAM_DEFAULT_DISTANCE,
                     const DirectX::SimpleMath::Vector3& target = DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f));
 
+    // JSONファイルからカメラ初期パラメータ（distance, pitch, target）を読み込む
+    bool LoadFromJson(const std::string& filePath = "Resources/Data/camera_config.json");
+
     void Update(float dt, const DirectX::Keyboard::State& kbState,
-                const class DirectX::Keyboard::KeyboardStateTracker& kbTracker, bool isClient);
+                const DirectX::Keyboard::KeyboardStateTracker& kbTracker, bool isClient);
 
     void ToggleView()
     {
@@ -54,6 +61,17 @@ public:
             m_targetDistance = CameraManagerConstants::CAM_DEFAULT_DISTANCE;
         }
     }
+
+    // ビュー行列・プロジェクション行列の構築
+    DirectX::SimpleMath::Matrix GetViewMatrix() const;
+    DirectX::SimpleMath::Matrix GetProjectionMatrix(float screenWidth, float screenHeight,
+                                                    float fovDeg = CameraManagerConstants::DEFAULT_FOV_DEG,
+                                                    float nearPlane = CameraManagerConstants::DEFAULT_NEAR_PLANE,
+                                                    float farPlane = CameraManagerConstants::DEFAULT_FAR_PLANE) const;
+
+    // スクリーン座標からワールド空間のレイ（始点・正規化方向ベクトル）を算出する
+    void ScreenPointToRay(int screenX, int screenY, float screenWidth, float screenHeight,
+                          DirectX::SimpleMath::Vector3& outOrigin, DirectX::SimpleMath::Vector3& outDir) const;
 
     DirectX::SimpleMath::Vector3 GetEye() const
     {

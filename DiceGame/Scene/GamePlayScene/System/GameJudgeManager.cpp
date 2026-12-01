@@ -1,11 +1,11 @@
 ﻿#include "pch.h"
 #include "GameJudgeManager.h"
+#include "GameLogManager.h"
 #include "ImaseLib/DebugRenderer.h"
 
 using namespace DirectX;
 using namespace DirectX::SimpleMath;
 
-// 勝敗ダイアログ表示スタイル定数定義
 namespace JudgeStyleConstants
 {
     constexpr float DIALOG_WIDTH = 400.0f;     // ダイアログ幅
@@ -20,7 +20,6 @@ namespace JudgeStyleConstants
     constexpr float BUTTON_TEXT_Y_OFFSET = 12.0f; // ボタン内テキストYオフセット
 }
 
-// 初期化
 void GameJudgeManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
     m_colorPrimitiveBatch = std::make_unique<PrimitiveBatch<VertexPositionColor>>(context);
@@ -28,18 +27,25 @@ void GameJudgeManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* con
     m_colorEffect->SetTextureEnabled(false);
     m_colorEffect->SetVertexColorEnabled(true);
 
+    void const* colorByteCode = nullptr;
+    size_t colorByteCodeLength = 0;
+    m_colorEffect->GetVertexShaderBytecode(&colorByteCode, &colorByteCodeLength);
+    device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount, colorByteCode,
+                              colorByteCodeLength, m_colorInputLayout.ReleaseAndGetAddressOf());
+
     m_resultState = ResultState::None;
     m_selectIndex = JudgeConstants::INDEX_RETRY;
 }
 
-// 勝敗判定評価
-void GameJudgeManager::JudgeGame(const DiceBattleGame& gameLogic, PlayerType myPlayerType)
+void GameJudgeManager::JudgeGame(const DiceBattleGame& gameLogic, PlayerType myPlayerType, GameLogManager* logManager)
 {
     if (!gameLogic.IsGameOver())
     {
         m_resultState = ResultState::None;
         return;
     }
+
+    bool wasAlreadyOver = IsGameOver();
 
     if (gameLogic.IsDraw())
     {
@@ -53,9 +59,26 @@ void GameJudgeManager::JudgeGame(const DiceBattleGame& gameLogic, PlayerType myP
     {
         m_resultState = ResultState::Lose;
     }
+
+    // 決着がついた瞬間に1度だけ結果ログを出力
+    if (!wasAlreadyOver && logManager)
+    {
+        if (gameLogic.GetCurrentTurnCount() >= DiceBattleConstants::MAX_TURNS)
+        {
+            logManager->AddLogFormat(L"20手経過！陣地判定【青:%dマス vs 赤:%dマス】",
+                                     gameLogic.GetPaintedTileCount(PlayerType::Player1),
+                                     gameLogic.GetPaintedTileCount(PlayerType::Player2));
+        }
+
+        if (m_resultState == ResultState::Draw)
+            logManager->AddLog(L"GAME END : DRAW");
+        else if (m_resultState == ResultState::Win)
+            logManager->AddLog(L"GAME END : YOU WIN");
+        else if (m_resultState == ResultState::Lose)
+            logManager->AddLog(L"GAME END : YOU LOSE");
+    }
 }
 
-// 更新処理
 GameJudgeManager::Action GameJudgeManager::Update(const Mouse::State& mouseState,
                                                   const Mouse::ButtonStateTracker& mouseTracker,
                                                   const Keyboard::KeyboardStateTracker& kbTracker)
@@ -91,11 +114,10 @@ GameJudgeManager::Action GameJudgeManager::Update(const Mouse::State& mouseState
     return Action::None;
 }
 
-// 描画処理
 void GameJudgeManager::Render(ID3D11DeviceContext* context, const CommonStates& states,
                               Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight)
 {
-    if (!IsGameOver())
+    if (!IsGameOver() || !m_colorPrimitiveBatch || !m_colorEffect || !m_colorInputLayout)
         return;
 
     Matrix orthoProj = Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
@@ -104,17 +126,7 @@ void GameJudgeManager::Render(ID3D11DeviceContext* context, const CommonStates& 
     m_colorEffect->SetView(Matrix::Identity);
     m_colorEffect->SetProjection(orthoProj);
 
-    Microsoft::WRL::ComPtr<ID3D11Device> device;
-    context->GetDevice(device.GetAddressOf());
-
-    void const* colorByteCode = nullptr;
-    size_t colorByteCodeLength = 0;
-    m_colorEffect->GetVertexShaderBytecode(&colorByteCode, &colorByteCodeLength);
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> colorInputLayout;
-    device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount, colorByteCode,
-                              colorByteCodeLength, colorInputLayout.GetAddressOf());
-
-    context->IASetInputLayout(colorInputLayout.Get());
+    context->IASetInputLayout(m_colorInputLayout.Get());
     context->OMSetBlendState(states.AlphaBlend(), nullptr, 0xFFFFFFFF);
     context->OMSetDepthStencilState(states.DepthNone(), 0);
     context->RSSetState(states.CullNone());

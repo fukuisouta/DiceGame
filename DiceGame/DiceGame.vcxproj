@@ -196,7 +196,7 @@
     <ClInclude Include="GifTexture.h" />
     <ClInclude Include="Network\DiceGameNetworkManager.h" />
     <ClInclude Include="Network\NetworkLobbyUI.h" />
-    <ClInclude Include="Network\NetworkManager.h" />
+    <ClInclude Include="Framework\NetworkManager.h" />
     <ClInclude Include="Network\NetworkPackets.h" />
     <ClInclude Include="Network\NetworkUI.h" />
     <ClInclude Include="SceneModelManager\SceneModelManager.h" />
@@ -235,6 +235,10 @@
     <ClInclude Include="Scene\GamePlayScene\Base\AdvanceGamePlayScene.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraController.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraManager.h" />
+    <ClInclude Include="Scene\GamePlayScene\System\FirstTurnController.h" />
+    <ClInclude Include="Scene\GamePlayScene\System\KnockbackEffectManager.h" />
+    <ClInclude Include="Scene\GamePlayScene\System\NetworkSyncCoordinator.h" />
+    <ClInclude Include="Scene\GamePlayScene\System\SceneEnvironmentRenderer.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\CameraButton.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\Card.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\CardDeckManager.h" />
@@ -249,7 +253,7 @@
     <ClInclude Include="Scene\GamePlayScene\env\GridField.h" />
     <ClInclude Include="Scene\GamePlayScene\System\MovableTileCalculator.h" />
     <ClInclude Include="Scene\GamePlayScene\Base\OriginalGamePlayScene.h" />
-    <ClInclude Include="Scene\GamePlayScene\UI\ParticleManager.h" />
+    <ClInclude Include="Framework\ParticleManager.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\PieceDropAnimator.h" />
     <ClInclude Include="Scene\GamePlayScene\System\PieceMovementController.h" />
     <ClInclude Include="Scene\GamePlayScene\System\SkillManager.h" />
@@ -269,11 +273,13 @@
     <ClCompile Include="Camera\SpringCamera.cpp" />
     <ClCompile Include="Common\DeviceResources.cpp" />
     <ClCompile Include="Dice\Dice.cpp" />
+    <ClCompile Include="Dice\KnockbackDice.cpp" />
+    <ClCompile Include="Dice\StepDice.cpp" />
     <ClCompile Include="DirectXTK_Utilities\DebugDraw.cpp" />
     <ClCompile Include="Framework\SoundManager.cpp" />
     <ClCompile Include="GifTexture.cpp" />
     <ClCompile Include="Network\NetworkLobbyUI.cpp" />
-    <ClCompile Include="Network\NetworkManager.cpp" />
+    <ClCompile Include="Framework\NetworkManager.cpp" />
     <ClCompile Include="Network\NetworkUI.cpp" />
     <ClCompile Include="SceneModelManager\SceneModelManager.cpp" />
     <ClCompile Include="Scene\EditorScene\EditorCameraController.cpp" />
@@ -345,6 +351,10 @@
     <ClCompile Include="Scene\GamePlayScene\env\CameraManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\DiceBattleAI.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\DiceBattleGame.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\System\FirstTurnController.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\System\KnockbackEffectManager.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\System\NetworkSyncCoordinator.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\System\SceneEnvironmentRenderer.cpp" />
     <ClCompile Include="Scene\GamePlayScene\UI\CameraButton.cpp" />
     <ClCompile Include="Scene\GamePlayScene\UI\DiceViewer.cpp" />
     <ClCompile Include="Scene\GamePlayScene\UI\DiceViewerController.cpp" />
@@ -355,7 +365,7 @@
     <ClCompile Include="Scene\GamePlayScene\env\GridField.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\MovableTileCalculator.cpp" />
     <ClCompile Include="Scene\GamePlayScene\Base\OriginalGamePlayScene.cpp" />
-    <ClCompile Include="Scene\GamePlayScene\UI\ParticleManager.cpp" />
+    <ClCompile Include="Framework\ParticleManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\PieceMovementController.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\SkillManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\TurnManager.cpp" />

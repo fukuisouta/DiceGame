@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "GamePlayUIController.h"
+#include "ImaseLib/DebugRenderer.h"
 #include <WICTextureLoader.h>
 #include <algorithm>
 
@@ -26,6 +27,14 @@ namespace UIControllerStyleConstants
     constexpr LONG VIEWER_RESET_WIDTH = 120;        // ビューワーリセットボタン幅
     constexpr LONG VIEWER_CLOSE_OFFSET_RIGHT = 130; // ビューワー閉じるボタン右位置オフセット
     constexpr LONG VIEWER_CLOSE_WIDTH = 120;        // ビューワー閉じるボタン幅
+
+    // ターン通知オーバーレイスタイル定数
+    constexpr float NOTICE_TEXT_X_RATIO = 0.5f;    // ターン通知表示位置X割合
+    constexpr float NOTICE_TEXT_Y_RATIO = 0.35f;   // ターン通知表示位置Y割合
+    constexpr float NOTICE_TEXT_CHAR_WIDTH = 8.0f; // ターン通知テキスト1文字幅
+    constexpr float NOTICE_BG_PADDING_TOP = 10.0f; // ターン通知帯の上余白
+    constexpr float NOTICE_BG_PADDING_BTM = 30.0f; // ターン通知帯の下余白
+    constexpr float NOTICE_BG_ALPHA = 0.8f;        // ターン通知帯の不透明度
 }
 
 // 初期化
@@ -36,10 +45,22 @@ void GamePlayUIController::Initialize(ID3D11Device* device, ID3D11DeviceContext*
     m_effect->SetTextureEnabled(true);
     m_effect->SetVertexColorEnabled(false);
 
+    void const* texByteCode = nullptr;
+    size_t texByteCodeLen = 0;
+    m_effect->GetVertexShaderBytecode(&texByteCode, &texByteCodeLen);
+    device->CreateInputLayout(VertexPositionTexture::InputElements, VertexPositionTexture::InputElementCount,
+                              texByteCode, texByteCodeLen, m_textureInputLayout.ReleaseAndGetAddressOf());
+
     m_colorPrimitiveBatch = std::make_unique<PrimitiveBatch<VertexPositionColor>>(context);
     m_colorEffect = std::make_unique<BasicEffect>(device);
     m_colorEffect->SetTextureEnabled(false);
     m_colorEffect->SetVertexColorEnabled(true);
+
+    void const* colByteCode = nullptr;
+    size_t colByteCodeLen = 0;
+    m_colorEffect->GetVertexShaderBytecode(&colByteCode, &colByteCodeLen);
+    device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount, colByteCode,
+                              colByteCodeLen, m_colorInputLayout.ReleaseAndGetAddressOf());
 
     CreateWICTextureFromFile(device, L"Resources/Textures/RollDice.png", nullptr,
                              m_rollDiceButtonTexture.ReleaseAndGetAddressOf());
@@ -61,7 +82,6 @@ void GamePlayUIController::Initialize(ID3D11Device* device, ID3D11DeviceContext*
 
     LoadLayoutFromJson("Resources/Data/ui_layout.json");
 
-    // 各テクスチャ本来の縦横比（Height / Width）を取得して、引き伸ばし・潰れを自動補正する
     auto FitLayoutAspectRatio = [](ID3D11ShaderResourceView* srv, UIButtonLayout& layout)
     {
         if (!srv)
@@ -140,7 +160,6 @@ void GamePlayUIController::UpdateDebugAdjustment(const DirectX::Keyboard::Keyboa
     if (kbState.IsKeyDown(DirectX::Keyboard::Keys::Down))
         targetLayout->marginY += moveSpeed;
 
-    // 現在の縦横比（height / width）を保ったまま均等に拡大・縮小する
     float aspect = (targetLayout->width > 0.0f) ? (targetLayout->height / targetLayout->width) : 0.5f;
 
     if (kbState.IsKeyDown(DirectX::Keyboard::Keys::PageUp))
@@ -240,6 +259,7 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
                                   const std::wstring& turnNoticeText, float turnNoticeTimer, bool isLogButtonHovered,
                                   const RECT& logRect)
 {
+    (void)device;
     (void)isDraw;
     (void)winnerPlayer;
     (void)turnNoticeText;
@@ -259,13 +279,6 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
     m_colorEffect->SetView(Matrix::Identity);
     m_colorEffect->SetProjection(orthoProj);
 
-    void const* shaderByteCode;
-    size_t byteCodeLength;
-    m_effect->GetVertexShaderBytecode(&shaderByteCode, &byteCodeLength);
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
-    device->CreateInputLayout(VertexPositionTexture::InputElements, VertexPositionTexture::InputElementCount,
-                              shaderByteCode, byteCodeLength, inputLayout.GetAddressOf());
-
     auto DrawTextureButton = [&](ID3D11ShaderResourceView* tex, const RECT& rect, bool isHovered,
                                  float hoverScale = UIControllerStyleConstants::BUTTON_SCALE_HOVER_NORMAL)
     {
@@ -282,7 +295,7 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
         float btnX = static_cast<float>(rect.left) - (bWidth - baseW) * 0.5f;
         float btnY = static_cast<float>(rect.top) - (bHeight - baseH) * 0.5f;
 
-        context->IASetInputLayout(inputLayout.Get());
+        context->IASetInputLayout(m_textureInputLayout.Get());
         m_effect->SetTexture(tex);
         m_effect->Apply(context);
 
@@ -298,14 +311,7 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
 
     auto DrawDebugHighlight = [&](const RECT& rect)
     {
-        void const* colorByteCode;
-        size_t colorByteCodeLength;
-        m_colorEffect->GetVertexShaderBytecode(&colorByteCode, &colorByteCodeLength);
-        Microsoft::WRL::ComPtr<ID3D11InputLayout> colorInputLayout;
-        device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount,
-                                  colorByteCode, colorByteCodeLength, colorInputLayout.GetAddressOf());
-
-        context->IASetInputLayout(colorInputLayout.Get());
+        context->IASetInputLayout(m_colorInputLayout.Get());
         m_colorEffect->Apply(context);
 
         m_colorPrimitiveBatch->Begin();
@@ -330,7 +336,7 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
     if (!isDiceViewerOpen && !isGameOver)
     {
         DrawTextureButton(m_diceCheckButtonTexture.Get(), m_btnDiceCheckRect, m_isDiceCheckBtnHovered);
-        m_cameraButton.Render(context, m_primitiveBatch.get(), m_effect.get(), inputLayout.Get());
+        m_cameraButton.Render(context, m_primitiveBatch.get(), m_effect.get(), m_textureInputLayout.Get());
         DrawTextureButton(m_logButtonTexture.Get(), logRect, isLogButtonHovered);
     }
 
@@ -354,7 +360,7 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
 
             if (tex)
             {
-                context->IASetInputLayout(inputLayout.Get());
+                context->IASetInputLayout(m_textureInputLayout.Get());
                 m_effect->SetTexture(tex);
                 m_effect->Apply(context);
 
@@ -409,4 +415,48 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const CommonStat
         DrawDebugHighlight(logRect);
     else if (m_debugTarget == UIDebugTarget::RollDice)
         DrawDebugHighlight(m_rollButtonRect);
+}
+
+// ターン通知バナーのオーバーレイ描画
+void GamePlayUIController::RenderTurnNotice(ID3D11DeviceContext* context, const CommonStates& states,
+                                            Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight,
+                                            const std::wstring& noticeText)
+{
+    if (!m_colorPrimitiveBatch || !m_colorEffect)
+        return;
+
+    float textX = (screenWidth * UIControllerStyleConstants::NOTICE_TEXT_X_RATIO) -
+                  (static_cast<float>(noticeText.length()) * UIControllerStyleConstants::NOTICE_TEXT_CHAR_WIDTH);
+    float textY = screenHeight * UIControllerStyleConstants::NOTICE_TEXT_Y_RATIO;
+
+    context->OMSetBlendState(states.AlphaBlend(), nullptr, 0xFFFFFFFF);
+    context->OMSetDepthStencilState(states.DepthNone(), 0);
+    context->RSSetState(states.CullNone());
+
+    Matrix orthoProj = Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
+    m_colorEffect->SetWorld(Matrix::Identity);
+    m_colorEffect->SetView(Matrix::Identity);
+    m_colorEffect->SetProjection(orthoProj);
+
+    context->IASetInputLayout(m_colorInputLayout.Get());
+    m_colorEffect->Apply(context);
+
+    m_colorPrimitiveBatch->Begin();
+    Vector4 bgCol(0.0f, 0.0f, 0.0f, UIControllerStyleConstants::NOTICE_BG_ALPHA);
+    VertexPositionColor bgV0(Vector3(0.0f, textY - UIControllerStyleConstants::NOTICE_BG_PADDING_TOP, 0.0f), bgCol);
+    VertexPositionColor bgV1(Vector3(screenWidth, textY - UIControllerStyleConstants::NOTICE_BG_PADDING_TOP, 0.0f),
+                             bgCol);
+    VertexPositionColor bgV2(Vector3(0.0f, textY + UIControllerStyleConstants::NOTICE_BG_PADDING_BTM, 0.0f), bgCol);
+    VertexPositionColor bgV3(Vector3(screenWidth, textY + UIControllerStyleConstants::NOTICE_BG_PADDING_BTM, 0.0f),
+                             bgCol);
+    m_colorPrimitiveBatch->DrawTriangle(bgV0, bgV1, bgV2);
+    m_colorPrimitiveBatch->DrawTriangle(bgV2, bgV1, bgV3);
+    m_colorPrimitiveBatch->End();
+
+    debugRenderer.DrawText({textX, textY}, DirectX::Colors::White, noticeText.c_str());
+
+    m_colorEffect->SetWorld(Matrix::Identity);
+    m_colorEffect->SetView(Matrix::Identity);
+    m_colorEffect->SetProjection(Matrix::Identity);
+    context->OMSetDepthStencilState(states.DepthDefault(), 0);
 }

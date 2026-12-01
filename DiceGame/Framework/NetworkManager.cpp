@@ -1,6 +1,6 @@
 ﻿#include "pch.h"
 #include "NetworkManager.h"
-#include <iostream>
+#include <cstring>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -30,9 +30,8 @@ std::string GetLocalIPAddress()
     return std::string(ipStr);
 }
 
-NetworkManager::NetworkManager()
-{
-}
+NetworkManager::NetworkManager() = default;
+
 NetworkManager::~NetworkManager()
 {
     ForceDisconnect();
@@ -67,7 +66,6 @@ void NetworkManager::ForceDisconnect()
     m_incomingPackets.clear();
     m_isConnected = false;
     m_mode = Mode::None;
-    m_assignedPlayerType = 0;
 
     WSACleanup();
 }
@@ -103,7 +101,7 @@ bool NetworkManager::StartHost(uint16_t port)
     addr.sin_port = htons(port);
     addr.sin_addr.s_addr = INADDR_ANY;
 
-    if (bind(m_listenSocket, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR ||
+    if (bind(m_listenSocket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
         listen(m_listenSocket, NetworkConstants::LISTEN_BACKLOG) == SOCKET_ERROR)
     {
         closesocket(m_listenSocket);
@@ -130,7 +128,7 @@ bool NetworkManager::ConnectToHost(const char* ipAddress, uint16_t port)
     addr.sin_port = htons(port);
     inet_pton(AF_INET, ipAddress, &addr.sin_addr);
 
-    if (connect(m_peerSocket, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR)
+    if (connect(m_peerSocket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR)
     {
         closesocket(m_peerSocket);
         m_peerSocket = INVALID_SOCKET;
@@ -171,7 +169,6 @@ void NetworkManager::Update()
             else if (bytesRecv == 0)
             {
                 m_isConnected = false;
-                m_assignedPlayerType = 0;
                 break;
             }
             else
@@ -180,22 +177,23 @@ void NetworkManager::Update()
                 if (err != WSAEWOULDBLOCK)
                 {
                     m_isConnected = false;
-                    m_assignedPlayerType = 0;
                 }
                 break;
             }
         }
 
-        // 受信バッファから完全なパケットを切り出す
-        while (m_recvBuffer.size() >= sizeof(PacketHeader))
+        // 受信バッファ先頭2バイト(uint16_t size)を基準に完全なパケットを切り出す
+        while (m_recvBuffer.size() >= NetworkConstants::PACKET_SIZE_HEADER_BYTES)
         {
-            PacketHeader* header = reinterpret_cast<PacketHeader*>(m_recvBuffer.data());
-            if (header->size < sizeof(PacketHeader) || m_recvBuffer.size() < header->size)
+            uint16_t packetSize = 0;
+            std::memcpy(&packetSize, m_recvBuffer.data(), sizeof(uint16_t));
+
+            if (packetSize < NetworkConstants::PACKET_SIZE_HEADER_BYTES || m_recvBuffer.size() < packetSize)
                 break;
 
-            std::vector<uint8_t> packet(m_recvBuffer.begin(), m_recvBuffer.begin() + header->size);
-            m_incomingPackets.push_back(packet);
-            m_recvBuffer.erase(m_recvBuffer.begin(), m_recvBuffer.begin() + header->size);
+            std::vector<uint8_t> packet(m_recvBuffer.begin(), m_recvBuffer.begin() + packetSize);
+            m_incomingPackets.push_back(std::move(packet));
+            m_recvBuffer.erase(m_recvBuffer.begin(), m_recvBuffer.begin() + packetSize);
         }
     }
 }
@@ -228,60 +226,7 @@ bool NetworkManager::PopPacket(std::vector<uint8_t>& outPacket)
 {
     if (m_incomingPackets.empty())
         return false;
-    outPacket = m_incomingPackets.front();
+    outPacket = std::move(m_incomingPackets.front());
     m_incomingPackets.erase(m_incomingPackets.begin());
     return true;
-}
-
-void NetworkManager::SendDiceResult(int steps)
-{
-    MsgDiceResult packet;
-    packet.header.size = sizeof(MsgDiceResult);
-    packet.header.type = PacketType::SC_DiceResult;
-    packet.steps = steps;
-    SendPacket(&packet, sizeof(packet));
-}
-
-void NetworkManager::SendMovePiece(int fromX, int fromY, int toX, int toY)
-{
-    MsgMovePiece packet;
-    packet.header.size = sizeof(MsgMovePiece);
-    packet.header.type = PacketType::CS_MovePiece;
-    packet.fromX = fromX;
-    packet.fromY = fromY;
-    packet.toX = toX;
-    packet.toY = toY;
-    SendPacket(&packet, sizeof(packet));
-}
-
-void NetworkManager::DispatchPackets()
-{
-    Update();
-
-    std::vector<uint8_t> packetData;
-    while (PopPacket(packetData))
-    {
-        if (packetData.size() < sizeof(PacketHeader))
-            continue;
-
-        const PacketHeader* header = reinterpret_cast<const PacketHeader*>(packetData.data());
-
-        if (header->type == PacketType::SC_MatchStart && packetData.size() >= sizeof(MsgMatchStart))
-        {
-            const auto* pkt = reinterpret_cast<const MsgMatchStart*>(packetData.data());
-            m_assignedPlayerType = pkt->assignedPlayerType;
-        }
-        else if (header->type == PacketType::SC_DiceResult)
-        {
-            const auto* pkt = reinterpret_cast<const MsgDiceResult*>(packetData.data());
-            if (m_onDiceResult)
-                m_onDiceResult(pkt->steps);
-        }
-        else if (header->type == PacketType::CS_MovePiece)
-        {
-            const auto* pkt = reinterpret_cast<const MsgMovePiece*>(packetData.data());
-            if (m_onMovePiece)
-                m_onMovePiece(pkt->fromX, pkt->fromY, pkt->toX, pkt->toY);
-        }
-    }
 }

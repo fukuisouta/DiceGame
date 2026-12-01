@@ -1,14 +1,18 @@
 ﻿#include "pch.h"
 #include "Dice.h"
+#include <array>
+#include <cmath>
+#include <cstdlib>
 
 using namespace DirectX;
 using namespace DirectX::SimpleMath;
 
-// 3Dモデルのロードおよび各種物理パラメータの初期化
 void Dice::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, const std::string& modelPath)
 {
+    (void)context;
+
     EffectFactory fx(device);
-    fx.SetDirectory(L"Resources/Models");
+    fx.SetDirectory(DiceConstants::DEFAULT_MODEL_DIR);
 
     std::wstring wPath(modelPath.begin(), modelPath.end());
     try
@@ -30,14 +34,11 @@ void Dice::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, const 
     m_emissiveColor = Vector3::Zero;
 }
 
-// 初速インパルスおよび各軸ランダム角速度の適用によるロール開始処理
 void Dice::Roll(const Vector3& initialImpulse)
 {
-    // 投擲インパルスの適用（水平ベクトル拡大 ＋ 上方への跳ね上がり力）
     m_velocity = initialImpulse * DiceConstants::ROLL_IMPULSE_SCALE;
     m_velocity.y += DiceConstants::ROLL_UPWARD_IMPULSE;
 
-    // 各軸に対してランダムな角速度を設定
     m_angularVelocity = Vector3(
         static_cast<float>(rand() % DiceConstants::ROLL_ANGULAR_VEL_RANGE - DiceConstants::ROLL_ANGULAR_VEL_OFFSET),
         static_cast<float>(rand() % DiceConstants::ROLL_ANGULAR_VEL_RANGE - DiceConstants::ROLL_ANGULAR_VEL_OFFSET),
@@ -45,11 +46,9 @@ void Dice::Roll(const Vector3& initialImpulse)
 
     m_isSettled = false;
 
-    // 投擲効果音の再生
-    SoundManager::GetInstance().PlaySE(SEType::DiceRoll);
+    NotifyPlaySound(1.0f);
 }
 
-// フレーム毎の重力落下、床面衝突バウンド、摩擦減衰、完全停止判定の実行
 void Dice::Update(float dt)
 {
     if (m_isSettled)
@@ -57,24 +56,20 @@ void Dice::Update(float dt)
         return;
     }
 
-    // 重力加速度の適用と仮位置計算
     m_velocity.y -= DiceConstants::GRAVITY * dt;
     Vector3 nextPos = m_position + m_velocity * dt;
 
-    // 床面との判定・反発処理
     if (nextPos.y <= DiceConstants::FLOOR_Y)
     {
         nextPos.y = DiceConstants::FLOOR_Y;
 
         if (m_velocity.y < 0.0f)
         {
-            // 一定以上のスピードで激しくバウンドした場合にSEを鳴らす
             if (std::abs(m_velocity.y) > DiceConstants::MIN_BOUNCE_SE_SPEED)
             {
-                SoundManager::GetInstance().PlaySE(SEType::DiceRoll, 0.6f);
+                NotifyPlaySound(DiceConstants::BOUNCE_SE_VOLUME);
             }
 
-            // 反発係数による上昇力への変換
             m_velocity.y = -m_velocity.y * DiceConstants::BOUNCE_FACTOR;
             if (std::abs(m_velocity.y) < DiceConstants::BOUNCE_STOP_THRESHOLD)
             {
@@ -82,7 +77,6 @@ void Dice::Update(float dt)
             }
         }
 
-        // 床面接触時の摩擦減衰
         m_velocity.x *= DiceConstants::FRICTION_DAMPING;
         m_velocity.z *= DiceConstants::FRICTION_DAMPING;
         m_angularVelocity *= DiceConstants::FRICTION_DAMPING;
@@ -90,7 +84,6 @@ void Dice::Update(float dt)
 
     m_position = nextPos;
 
-    // 角速度に応じた回転姿勢（クォータニオン）の更新
     if (m_angularVelocity.LengthSquared() > DiceConstants::ANGULAR_VELOCITY_THRESHOLD)
     {
         Quaternion deltaRot = Quaternion::CreateFromYawPitchRoll(m_angularVelocity.y * dt, m_angularVelocity.x * dt,
@@ -99,7 +92,6 @@ void Dice::Update(float dt)
         m_rotation.Normalize();
     }
 
-    // 速度および角速度が閾値以下に低下した際の完全停止処理
     if (m_position.y <= DiceConstants::FLOOR_Y + DiceConstants::SETTLE_HEIGHT_MARGIN &&
         m_velocity.LengthSquared() < DiceConstants::SETTLE_VELOCITY_THRESHOLD_SQ &&
         m_angularVelocity.LengthSquared() < DiceConstants::SETTLE_VELOCITY_THRESHOLD_SQ)
@@ -111,21 +103,18 @@ void Dice::Update(float dt)
     }
 }
 
-// 内部保持の変換行列を使用した描画処理の呼び出し
 void Dice::Render(ID3D11DeviceContext* context, DX11::CommonStates& states, const Matrix& view,
                   const Matrix& proj) const
 {
     Render(context, states, GetWorldMatrix(), view, proj);
 }
 
-// 外部指定のワールド行列を用いた3Dモデルのレンダリング
 void Dice::Render(ID3D11DeviceContext* context, DX11::CommonStates& states, const Matrix& world, const Matrix& view,
                   const Matrix& proj) const
 {
     if (!m_model)
         return;
 
-    // マテリアルの発光色（EmissiveColor）を反映
     m_model->UpdateEffects(
         [this](IEffect* effect)
         {
@@ -138,50 +127,47 @@ void Dice::Render(ID3D11DeviceContext* context, DX11::CommonStates& states, cons
     m_model->Draw(context, states, world, view, proj);
 }
 
-// 現在のダイスの回転姿勢から上面出目を取得
-int Dice::GetUpwardFace() const
+int Dice::GetTopFaceAxisIndex(const Quaternion& rot)
 {
-    return GetTopFaceFromRotation(m_rotation);
-}
-
-// クォータニオン逆変換と内積演算による上面出目算出アルゴリズム
-int Dice::GetTopFaceFromRotation(const Quaternion& rot) const
-{
-    struct FaceInfo
-    {
-        int number;
-        Vector3 localDir;
+    static const std::array<Vector3, DiceConstants::FACE_DIRECTION_COUNT> kLocalDirs = {
+        Vector3(0.0f, 1.0f, 0.0f),  // 0: +Y
+        Vector3(0.0f, -1.0f, 0.0f), // 1: -Y
+        Vector3(0.0f, 0.0f, 1.0f),  // 2: +Z
+        Vector3(0.0f, 0.0f, -1.0f), // 3: -Z
+        Vector3(1.0f, 0.0f, 0.0f),  // 4: +X
+        Vector3(-1.0f, 0.0f, 0.0f)  // 5: -X
     };
 
-    static const FaceInfo faces[] = {
-        {3, Vector3(0.0f, 1.0f, 0.0f)},  // +Y (上面)
-        {4, Vector3(0.0f, -1.0f, 0.0f)}, // -Y (下面)
-        {2, Vector3(0.0f, 0.0f, 1.0f)},  // +Z (前面)
-        {5, Vector3(0.0f, 0.0f, -1.0f)}, // -Z (後面)
-        {1, Vector3(1.0f, 0.0f, 0.0f)},  // +X (右面)
-        {6, Vector3(-1.0f, 0.0f, 0.0f)}  // -X (左面)
-    };
+    const Vector3 worldUp(0.0f, 1.0f, 0.0f);
 
-    const Vector3 worldUp = Vector3(0.0f, 1.0f, 0.0f);
-
-    // ワールド上方向をダイスのローカル座標系へ逆変換
     Quaternion invRot;
     rot.Inverse(invRot);
     Vector3 localUp = Vector3::Transform(worldUp, invRot);
 
     float maxDot = DiceConstants::DOT_PRODUCT_INIT_MIN;
-    int bestFace = 1;
+    int bestIndex = 0;
 
-    // 各面のローカル法線とローカル上方向の内積を計算し最密着面を特定
-    for (const auto& face : faces)
+    for (int i = 0; i < DiceConstants::FACE_DIRECTION_COUNT; ++i)
     {
-        float dot = face.localDir.Dot(localUp);
+        float dot = kLocalDirs[i].Dot(localUp);
         if (dot > maxDot)
         {
             maxDot = dot;
-            bestFace = face.number;
+            bestIndex = i;
         }
     }
 
-    return bestFace;
+    return bestIndex;
+}
+
+int Dice::GetUpwardFace() const
+{
+    return GetTopFaceFromRotation(m_rotation);
+}
+
+int Dice::GetTopFaceFromRotation(const Quaternion& rot) const
+{
+    // 軸インデックス (0:+Y, 1:-Y, 2:+Z, 3:-Z, 4:+X, 5:-X) に対応する標準ダイス出目
+    static const std::array<int, DiceConstants::FACE_DIRECTION_COUNT> kFaceValues = {3, 4, 2, 5, 1, 6};
+    return kFaceValues[GetTopFaceAxisIndex(rot)];
 }

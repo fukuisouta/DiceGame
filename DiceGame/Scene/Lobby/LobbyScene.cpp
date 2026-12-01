@@ -3,7 +3,7 @@
 
 #include "LobbyScene.h"
 #include "Network/NetworkPackets.h"
-#include "Network/NetworkManager.h"
+#include "Framework/NetworkManager.h"
 #include "imgui.h"
 #include <cstring>
 #include <cctype>

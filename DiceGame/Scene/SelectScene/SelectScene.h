@@ -6,7 +6,7 @@
 #include "Framework/ObjectData.h"
 #include "GifTexture.h"
 #include "Framework/SoundManager.h"
-#include "ParticleManager.h"
+#include "Framework/ParticleManager.h"
 
 #include <DirectXMath.h>
 #include <SimpleMath.h>

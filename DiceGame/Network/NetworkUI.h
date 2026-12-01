@@ -2,7 +2,7 @@
 
 #include <string>
 #include <vector>
-#include "Network/NetworkManager.h"
+#include "Framework/NetworkManager.h"
 
 // 簡易デバッグUI定数定義
 namespace NetworkUIConstants

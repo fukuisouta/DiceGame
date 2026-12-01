@@ -10,26 +10,75 @@ using namespace DirectX::SimpleMath;
 // チャット形式ログ描画スタイル定数定義
 namespace ChatLogStyle
 {
+    constexpr const wchar_t* BUTTON_TEXTURE_PATH = L"Resources/Textures/LOG.png";
+
     constexpr size_t MAX_CHARS_PER_LINE = 28; // 吹き出し内1行あたりの最大文字数
     constexpr float HOVER_SCALE = 1.05f;      // ボタンホバー時の拡大倍率
+    constexpr float SCROLL_SPEED = 48.0f;     // ホイール1ノッチあたりのスクロール量
 
+    // パネル・領域サイズ
     constexpr float PANEL_MARGIN_X = 40.0f;      // 画面左右の余白
     constexpr float PANEL_MARGIN_TOP = 90.0f;    // 上部余白（LOGボタンを避ける高さ）
     constexpr float PANEL_MARGIN_BOTTOM = 30.0f; // 下部余白
-    constexpr float HEADER_HEIGHT = 44.0f;       // ヘッダーバー高さ
-    constexpr float STATUS_BAR_HEIGHT = 36.0f;   // 手数・陣地状況ステータスバー高さ
+    constexpr float PANEL_MIN_WIDTH = 300.0f;    // パネル最小幅
+    constexpr float PANEL_MIN_HEIGHT = 200.0f;   // パネル最小高さ
+    constexpr float PANEL_BORDER_THICKNESS = 2.0f;
+    constexpr float HEADER_HEIGHT = 44.0f;      // ヘッダーバー高さ
+    constexpr float STATUS_BAR_HEIGHT = 36.0f;  // 手数・陣地状況ステータスバー高さ
+    constexpr float CONTENT_PADDING_Y = 12.0f;  // コンテンツ上下余白
+    constexpr float CONTENT_MIN_HEIGHT = 50.0f; // コンテンツ最小高さ
+    constexpr float STATUS_DIVIDER_H = 1.0f;    // ステータスバー下線太さ
 
-    constexpr float CHAT_SIDE_PADDING = 36.0f;      // パネル内側の左右余白
-    constexpr float BUBBLE_PAD_X = 20.0f;           // 吹き出し内の左右パディング
-    constexpr float BUBBLE_PAD_Y = 12.0f;           // 吹き出し内の上下パディング
-    constexpr float LINE_HEIGHT = 26.0f;            // 1行あたりのテキスト高さ
-    constexpr float FULLWIDTH_CHAR_W = 22.5f;       // 全角1文字あたりの描画幅
-    constexpr float HALFWIDTH_CHAR_W = 12.5f;       // 半角1文字あたりの描画幅
-    constexpr float BUBBLE_MIN_WIDTH = 160.0f;      // 吹き出し最小幅
-    constexpr float BUBBLE_MAX_WIDTH_RATIO = 0.68f; // パネル幅に対する吹き出し最大幅割合
-    constexpr float ENTRY_GAP_Y = 20.0f;            // 吹き出し同士の縦間隔
-    constexpr float SPEAKER_LABEL_H = 24.0f;        // 「YOU / OPPONENT」ラベル高さ
-    constexpr float TAIL_SIZE = 12.0f;              // 吹き出しの三角しっぽサイズ
+    // 吹き出し・テキストレイアウト
+    constexpr float CHAT_SIDE_PADDING = 36.0f;       // パネル内側の左右余白
+    constexpr float BUBBLE_PAD_X = 20.0f;            // 吹き出し内の左右パディング
+    constexpr float BUBBLE_PAD_Y = 12.0f;            // 吹き出し内の上下パディング
+    constexpr float BUBBLE_TEXT_MARGIN = 16.0f;      // 吹き出し幅の余裕マージン
+    constexpr float LINE_HEIGHT = 26.0f;             // 1行あたりのテキスト高さ
+    constexpr float FULLWIDTH_CHAR_W = 22.5f;        // 全角1文字あたりの描画幅
+    constexpr float HALFWIDTH_CHAR_W = 12.5f;        // 半角1文字あたりの描画幅
+    constexpr float BUBBLE_MIN_WIDTH = 160.0f;       // 吹き出し最小幅
+    constexpr float BUBBLE_MAX_WIDTH_RATIO = 0.68f;  // パネル幅に対する吹き出し最大幅割合
+    constexpr float ENTRY_GAP_Y = 20.0f;             // 吹き出し同士の縦間隔
+    constexpr float SPEAKER_LABEL_H = 24.0f;         // 「YOU / OPPONENT」ラベル高さ
+    constexpr float SPEAKER_LABEL_OFFSET_Y = -2.0f;  // ラベルY微調整
+    constexpr float SELF_LABEL_RIGHT_OFFSET = 52.0f; // 「YOU」ラベルの右端オフセット
+
+    // 吹き出し枠線・しっぽ形状
+    constexpr float BUBBLE_BORDER_PLAYER = 2.0f;
+    constexpr float BUBBLE_BORDER_SYSTEM = 1.5f;
+    constexpr float TAIL_SIZE = 12.0f;
+    constexpr float TAIL_OFFSET_Y = 14.0f;
+    constexpr float TAIL_HEIGHT = 14.0f;
+
+    // テキスト配置オフセット
+    constexpr float HEADER_TEXT_OFFSET_X = 20.0f;
+    constexpr float HEADER_TEXT_OFFSET_Y = 10.0f;
+    constexpr float STATUS_TEXT_OFFSET_X = 20.0f;
+    constexpr float STATUS_TEXT_OFFSET_Y = 6.0f;
+
+    // カラー定義
+    const Vector4 COL_SCREEN_DIM(0.0f, 0.0f, 0.0f, 0.45f);
+    const Vector4 COL_PANEL_BORDER(0.35f, 0.45f, 0.65f, 0.90f);
+    const Vector4 COL_PANEL_BG(0.06f, 0.08f, 0.14f, 0.92f);
+    const Vector4 COL_HEADER_BG(0.12f, 0.16f, 0.28f, 0.98f);
+    const Vector4 COL_STATUS_BG(0.09f, 0.12f, 0.20f, 0.96f);
+    const Vector4 COL_STATUS_DIVIDER(0.35f, 0.45f, 0.65f, 0.65f);
+
+    const Vector4 COL_SELF_BORDER(0.30f, 0.65f, 1.00f, 0.95f);
+    const Vector4 COL_SELF_FILL(0.12f, 0.32f, 0.58f, 0.95f);
+    const Vector4 COL_SELF_LABEL(0.55f, 0.85f, 1.00f, 1.00f);
+
+    const Vector4 COL_ENEMY_BORDER(1.00f, 0.45f, 0.35f, 0.95f);
+    const Vector4 COL_ENEMY_FILL(0.48f, 0.16f, 0.16f, 0.95f);
+    const Vector4 COL_ENEMY_LABEL(1.00f, 0.65f, 0.55f, 1.00f);
+
+    const Vector4 COL_SYS_BORDER(0.85f, 0.72f, 0.25f, 0.90f);
+    const Vector4 COL_SYS_FILL(0.18f, 0.17f, 0.12f, 0.92f);
+    const Vector4 COL_SYS_TEXT(1.00f, 0.92f, 0.45f, 1.00f);
+
+    const Vector4 COL_HEADER_TEXT(0.90f, 0.95f, 1.00f, 1.00f);
+    const Vector4 COL_STATUS_TEXT(0.65f, 0.92f, 1.00f, 1.00f);
 }
 
 namespace
@@ -43,7 +92,7 @@ namespace
         {
             if (ch == L'\n')
             {
-                maxW = std::max(maxW, curW);
+                maxW = (std::max)(maxW, curW);
                 curW = 0.0f;
             }
             else if (ch <= 0x007F)
@@ -55,11 +104,31 @@ namespace
                 curW += ChatLogStyle::FULLWIDTH_CHAR_W;
             }
         }
-        return std::max(maxW, curW);
+        return (std::max)(maxW, curW);
+    }
+
+    // 2D矩形描画ヘルパー
+    void DrawSolidRect(PrimitiveBatch<VertexPositionColor>* batch, float x, float y, float w, float h,
+                       const Vector4& col)
+    {
+        VertexPositionColor v0(Vector3(x, y, 0.0f), col);
+        VertexPositionColor v1(Vector3(x + w, y, 0.0f), col);
+        VertexPositionColor v2(Vector3(x, y + h, 0.0f), col);
+        VertexPositionColor v3(Vector3(x + w, y + h, 0.0f), col);
+        batch->DrawTriangle(v0, v1, v2);
+        batch->DrawTriangle(v2, v1, v3);
+    }
+
+    // 二重枠付き吹き出し描画ヘルパー
+    void DrawBubbleBox(PrimitiveBatch<VertexPositionColor>* batch, float x, float y, float w, float h,
+                       float borderThickness, const Vector4& borderCol, const Vector4& fillCol)
+    {
+        DrawSolidRect(batch, x - borderThickness, y - borderThickness, w + borderThickness * 2.0f,
+                      h + borderThickness * 2.0f, borderCol);
+        DrawSolidRect(batch, x, y, w, h, fillCol);
     }
 }
 
-// 初期化処理
 void GameLogManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
     (void)context;
@@ -71,11 +140,10 @@ void GameLogManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     m_lastScrollWheel = 0;
     m_hasInitScrollWheel = false;
 
-    DirectX::CreateWICTextureFromFile(device, L"Resources/Textures/LOG.png", nullptr,
+    DirectX::CreateWICTextureFromFile(device, ChatLogStyle::BUTTON_TEXTURE_PATH, nullptr,
                                       m_logButtonTexture.ReleaseAndGetAddressOf());
 }
 
-// ログ文字列の追加（発言者判定＋自動折り返し）
 void GameLogManager::AddLog(const std::wstring& message)
 {
     LogEntry entry;
@@ -98,12 +166,11 @@ void GameLogManager::AddLog(const std::wstring& message)
     size_t lineCount = 1;
     size_t maxChars = 1;
 
-    for (size_t i = 0; i < message.length(); ++i)
+    for (wchar_t ch : message)
     {
-        wchar_t ch = message[i];
         if (ch == L'\n')
         {
-            maxChars = std::max(maxChars, currentChars);
+            maxChars = (std::max)(maxChars, currentChars);
             currentChars = 0;
             lineCount++;
             wrapped += ch;
@@ -112,7 +179,7 @@ void GameLogManager::AddLog(const std::wstring& message)
 
         if (currentChars >= ChatLogStyle::MAX_CHARS_PER_LINE)
         {
-            maxChars = std::max(maxChars, currentChars);
+            maxChars = (std::max)(maxChars, currentChars);
             wrapped += L'\n';
             currentChars = 0;
             lineCount++;
@@ -121,19 +188,18 @@ void GameLogManager::AddLog(const std::wstring& message)
         wrapped += ch;
         currentChars++;
     }
-    maxChars = std::max(maxChars, currentChars);
+    maxChars = (std::max)(maxChars, currentChars);
 
-    entry.text = wrapped;
+    entry.text = std::move(wrapped);
     entry.lineCount = lineCount;
     entry.maxLineChars = maxChars;
 
-    m_logs.push_back(entry);
+    m_logs.push_back(std::move(entry));
 
     // 新しいログが追加されたら一番下（最新）へ自動スクロール
     m_scrollY = 0.0f;
 }
 
-// 毎フレームのマウスホバーおよびスクロールホイール操作更新
 void GameLogManager::Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight)
 {
     (void)screenWidth;
@@ -153,13 +219,11 @@ void GameLogManager::Update(const DirectX::Mouse::State& mouseState, float scree
 
     if (m_showLogWindow && scrollDelta != 0)
     {
-        float scrollSpeed = 48.0f;
-        m_scrollY += (scrollDelta > 0) ? scrollSpeed : -scrollSpeed;
+        m_scrollY += (scrollDelta > 0) ? ChatLogStyle::SCROLL_SPEED : -ChatLogStyle::SCROLL_SPEED;
         m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
     }
 }
 
-// ログウィンドウ開閉表示の切替
 void GameLogManager::ToggleWindow()
 {
     m_showLogWindow = !m_showLogWindow;
@@ -169,13 +233,11 @@ void GameLogManager::ToggleWindow()
     }
 }
 
-// ボタンクリック判定
 bool GameLogManager::IsButtonClicked(DirectX::Mouse::ButtonStateTracker& tracker) const
 {
     return m_isButtonHovered && (tracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED);
 }
 
-// LOGボタンアイコンの描画
 void GameLogManager::RenderButton(ID3D11DeviceContext* context, PrimitiveBatch<VertexPositionTexture>* batch,
                                   BasicEffect* effect, ID3D11InputLayout* inputLayout)
 {
@@ -206,7 +268,196 @@ void GameLogManager::RenderButton(ID3D11DeviceContext* context, PrimitiveBatch<V
     batch->End();
 }
 
-// 全画面チャット形式ログウィンドウの描画
+GameLogManager::PanelBounds GameLogManager::CalculatePanelBounds(float screenWidth, float screenHeight) const
+{
+    PanelBounds bounds{};
+    bounds.panelX = ChatLogStyle::PANEL_MARGIN_X;
+    bounds.panelY = ChatLogStyle::PANEL_MARGIN_TOP;
+    bounds.panelW = (std::max)(ChatLogStyle::PANEL_MIN_WIDTH, screenWidth - ChatLogStyle::PANEL_MARGIN_X * 2.0f);
+    bounds.panelH = (std::max)(ChatLogStyle::PANEL_MIN_HEIGHT,
+                               screenHeight - ChatLogStyle::PANEL_MARGIN_TOP - ChatLogStyle::PANEL_MARGIN_BOTTOM);
+
+    bounds.statusBarY = bounds.panelY + ChatLogStyle::HEADER_HEIGHT;
+    bounds.contentTop = bounds.statusBarY + ChatLogStyle::STATUS_BAR_HEIGHT + ChatLogStyle::CONTENT_PADDING_Y;
+    bounds.contentBottom = bounds.panelY + bounds.panelH - ChatLogStyle::CONTENT_PADDING_Y;
+    bounds.contentHeight = (std::max)(ChatLogStyle::CONTENT_MIN_HEIGHT, bounds.contentBottom - bounds.contentTop);
+    return bounds;
+}
+
+std::vector<GameLogManager::LayoutItem> GameLogManager::BuildLayout(const PanelBounds& bounds, float& outBaseOffsetY)
+{
+    std::vector<LayoutItem> layoutItems;
+    layoutItems.reserve(m_logs.size());
+
+    float maxBubbleW = bounds.panelW * ChatLogStyle::BUBBLE_MAX_WIDTH_RATIO;
+    float totalContentH = 0.0f;
+
+    for (size_t i = 0; i < m_logs.size(); ++i)
+    {
+        const auto& entry = m_logs[i];
+
+        float textW = MeasureTextPixelWidth(entry.text) + ChatLogStyle::BUBBLE_TEXT_MARGIN;
+        float boxW = std::clamp(textW + ChatLogStyle::BUBBLE_PAD_X * 2.0f, ChatLogStyle::BUBBLE_MIN_WIDTH, maxBubbleW);
+        float boxH =
+            static_cast<float>(entry.lineCount) * ChatLogStyle::LINE_HEIGHT + ChatLogStyle::BUBBLE_PAD_Y * 2.0f;
+
+        float labelH = (entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H;
+        float blockH = labelH + boxH;
+
+        LayoutItem item{};
+        item.logIndex = i;
+        item.boxW = boxW;
+        item.boxH = boxH;
+        item.boxY = totalContentH + labelH;
+
+        if (entry.speaker == LogSpeaker::Self)
+        {
+            item.boxX = (bounds.panelX + bounds.panelW) - ChatLogStyle::CHAT_SIDE_PADDING - boxW;
+        }
+        else if (entry.speaker == LogSpeaker::Enemy)
+        {
+            item.boxX = bounds.panelX + ChatLogStyle::CHAT_SIDE_PADDING;
+        }
+        else
+        {
+            item.boxX = bounds.panelX + (bounds.panelW - boxW) * 0.5f;
+        }
+
+        layoutItems.push_back(item);
+        totalContentH += blockH + ChatLogStyle::ENTRY_GAP_Y;
+    }
+
+    if (totalContentH > ChatLogStyle::ENTRY_GAP_Y)
+    {
+        totalContentH -= ChatLogStyle::ENTRY_GAP_Y;
+    }
+
+    m_maxScrollY = (std::max)(0.0f, totalContentH - bounds.contentHeight);
+    m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
+
+    outBaseOffsetY = (totalContentH <= bounds.contentHeight) ? bounds.contentTop
+                                                             : (bounds.contentBottom - totalContentH + m_scrollY);
+
+    return layoutItems;
+}
+
+void GameLogManager::RenderPanelBackground(PrimitiveBatch<VertexPositionColor>* batchColor, const PanelBounds& bounds,
+                                           float screenWidth, float screenHeight) const
+{
+    DrawSolidRect(batchColor, 0.0f, 0.0f, screenWidth, screenHeight, ChatLogStyle::COL_SCREEN_DIM);
+
+    float border = ChatLogStyle::PANEL_BORDER_THICKNESS;
+    DrawSolidRect(batchColor, bounds.panelX - border, bounds.panelY - border, bounds.panelW + border * 2.0f,
+                  bounds.panelH + border * 2.0f, ChatLogStyle::COL_PANEL_BORDER);
+    DrawSolidRect(batchColor, bounds.panelX, bounds.panelY, bounds.panelW, bounds.panelH, ChatLogStyle::COL_PANEL_BG);
+    DrawSolidRect(batchColor, bounds.panelX, bounds.panelY, bounds.panelW, ChatLogStyle::HEADER_HEIGHT,
+                  ChatLogStyle::COL_HEADER_BG);
+
+    DrawSolidRect(batchColor, bounds.panelX, bounds.statusBarY, bounds.panelW, ChatLogStyle::STATUS_BAR_HEIGHT,
+                  ChatLogStyle::COL_STATUS_BG);
+    DrawSolidRect(batchColor, bounds.panelX, bounds.statusBarY + ChatLogStyle::STATUS_BAR_HEIGHT - 1.0f, bounds.panelW,
+                  ChatLogStyle::STATUS_DIVIDER_H, ChatLogStyle::COL_STATUS_DIVIDER);
+}
+
+void GameLogManager::RenderBubbles(PrimitiveBatch<VertexPositionColor>* batchColor, const PanelBounds& bounds,
+                                   const std::vector<LayoutItem>& layoutItems, float baseOffsetY) const
+{
+    for (const auto& item : layoutItems)
+    {
+        const auto& entry = m_logs[item.logIndex];
+        float drawY = baseOffsetY + item.boxY;
+        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
+        float bottomEdge = drawY + item.boxH;
+
+        if (topEdge < bounds.contentTop || bottomEdge > bounds.contentBottom)
+            continue;
+
+        if (entry.speaker == LogSpeaker::Self)
+        {
+            DrawBubbleBox(batchColor, item.boxX, drawY, item.boxW, item.boxH, ChatLogStyle::BUBBLE_BORDER_PLAYER,
+                          ChatLogStyle::COL_SELF_BORDER, ChatLogStyle::COL_SELF_FILL);
+
+            float tailX = item.boxX + item.boxW;
+            float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
+            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), ChatLogStyle::COL_SELF_BORDER);
+            VertexPositionColor t1(
+                Vector3(tailX + ChatLogStyle::TAIL_SIZE, tailY + ChatLogStyle::TAIL_HEIGHT * 0.5f, 0.0f),
+                ChatLogStyle::COL_SELF_BORDER);
+            VertexPositionColor t2(Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
+                                   ChatLogStyle::COL_SELF_BORDER);
+            batchColor->DrawTriangle(t0, t1, t2);
+        }
+        else if (entry.speaker == LogSpeaker::Enemy)
+        {
+            DrawBubbleBox(batchColor, item.boxX, drawY, item.boxW, item.boxH, ChatLogStyle::BUBBLE_BORDER_PLAYER,
+                          ChatLogStyle::COL_ENEMY_BORDER, ChatLogStyle::COL_ENEMY_FILL);
+
+            float tailX = item.boxX;
+            float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
+            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), ChatLogStyle::COL_ENEMY_BORDER);
+            VertexPositionColor t1(Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
+                                   ChatLogStyle::COL_ENEMY_BORDER);
+            VertexPositionColor t2(
+                Vector3(tailX - ChatLogStyle::TAIL_SIZE, tailY + ChatLogStyle::TAIL_HEIGHT * 0.5f, 0.0f),
+                ChatLogStyle::COL_ENEMY_BORDER);
+            batchColor->DrawTriangle(t0, t1, t2);
+        }
+        else
+        {
+            DrawBubbleBox(batchColor, item.boxX, drawY, item.boxW, item.boxH, ChatLogStyle::BUBBLE_BORDER_SYSTEM,
+                          ChatLogStyle::COL_SYS_BORDER, ChatLogStyle::COL_SYS_FILL);
+        }
+    }
+}
+
+void GameLogManager::RenderTexts(Imase::DebugRenderer& debugRenderer, const PanelBounds& bounds,
+                                 const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn,
+                                 int maxTurns, int p1PaintedTiles, int p2PaintedTiles) const
+{
+    debugRenderer.DrawText(
+        Vector2(bounds.panelX + ChatLogStyle::HEADER_TEXT_OFFSET_X, bounds.panelY + ChatLogStyle::HEADER_TEXT_OFFSET_Y),
+        ChatLogStyle::COL_HEADER_TEXT, L"BATTLE LOG  (ホイールでスクロール / LOGボタンで閉じる)");
+
+    int remainingTurns = (std::max)(0, maxTurns - currentTurn);
+    wchar_t statusBuf[128] = {};
+    swprintf_s(statusBuf, L"【現在手数】 %d / %d手 (残り %d手)      【陣地塗り】 青(1P): %dマス  vs  赤(2P): %dマス",
+               currentTurn, maxTurns, remainingTurns, p1PaintedTiles, p2PaintedTiles);
+    debugRenderer.DrawText(Vector2(bounds.panelX + ChatLogStyle::STATUS_TEXT_OFFSET_X,
+                                   bounds.statusBarY + ChatLogStyle::STATUS_TEXT_OFFSET_Y),
+                           ChatLogStyle::COL_STATUS_TEXT, statusBuf);
+
+    for (const auto& item : layoutItems)
+    {
+        const auto& entry = m_logs[item.logIndex];
+        float drawY = baseOffsetY + item.boxY;
+        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
+        float bottomEdge = drawY + item.boxH;
+
+        if (topEdge < bounds.contentTop || bottomEdge > bounds.contentBottom)
+            continue;
+
+        Vector2 textPos(item.boxX + ChatLogStyle::BUBBLE_PAD_X, drawY + ChatLogStyle::BUBBLE_PAD_Y);
+
+        if (entry.speaker == LogSpeaker::Self)
+        {
+            debugRenderer.DrawText(Vector2(item.boxX + item.boxW - ChatLogStyle::SELF_LABEL_RIGHT_OFFSET,
+                                           topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
+                                   ChatLogStyle::COL_SELF_LABEL, L"YOU");
+            debugRenderer.DrawText(textPos, Colors::White, entry.text);
+        }
+        else if (entry.speaker == LogSpeaker::Enemy)
+        {
+            debugRenderer.DrawText(Vector2(item.boxX, topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
+                                   ChatLogStyle::COL_ENEMY_LABEL, L"OPPONENT");
+            debugRenderer.DrawText(textPos, Colors::White, entry.text);
+        }
+        else
+        {
+            debugRenderer.DrawText(textPos, ChatLogStyle::COL_SYS_TEXT, entry.text);
+        }
+    }
+}
+
 void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, Imase::DebugRenderer& debugRenderer,
                             PrimitiveBatch<VertexPositionColor>* batchColor, BasicEffect* effectColor,
                             float screenWidth, float screenHeight, int currentTurn, int maxTurns, int p1PaintedTiles,
@@ -242,189 +493,16 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
     context->OMSetDepthStencilState(states.DepthNone(), 0);
     effectColor->Apply(context);
 
-    auto DrawRect = [&](float x, float y, float w, float h, const Vector4& col)
-    {
-        VertexPositionColor v0(Vector3(x, y, 0.0f), col);
-        VertexPositionColor v1(Vector3(x + w, y, 0.0f), col);
-        VertexPositionColor v2(Vector3(x, y + h, 0.0f), col);
-        VertexPositionColor v3(Vector3(x + w, y + h, 0.0f), col);
-        batchColor->DrawTriangle(v0, v1, v2);
-        batchColor->DrawTriangle(v2, v1, v3);
-    };
-
-    float panelX = ChatLogStyle::PANEL_MARGIN_X;
-    float panelY = ChatLogStyle::PANEL_MARGIN_TOP;
-    float panelW = std::max(300.0f, screenWidth - ChatLogStyle::PANEL_MARGIN_X * 2.0f);
-    float panelH = std::max(200.0f, screenHeight - ChatLogStyle::PANEL_MARGIN_TOP - ChatLogStyle::PANEL_MARGIN_BOTTOM);
-
-    float statusBarY = panelY + ChatLogStyle::HEADER_HEIGHT;
-    float contentTop = statusBarY + ChatLogStyle::STATUS_BAR_HEIGHT + 12.0f;
-    float contentBottom = panelY + panelH - 12.0f;
-    float contentHeight = std::max(50.0f, contentBottom - contentTop);
-    float maxBubbleW = panelW * ChatLogStyle::BUBBLE_MAX_WIDTH_RATIO;
-
-    struct LayoutItem
-    {
-        size_t logIndex;
-        float boxX;
-        float boxY;
-        float boxW;
-        float boxH;
-        float totalBlockH;
-    };
-
-    std::vector<LayoutItem> layoutItems;
-    layoutItems.reserve(m_logs.size());
-
-    float totalContentH = 0.0f;
-    for (size_t i = 0; i < m_logs.size(); ++i)
-    {
-        const auto& entry = m_logs[i];
-
-        float textW = MeasureTextPixelWidth(entry.text) + 16.0f;
-        float boxW = std::clamp(textW + ChatLogStyle::BUBBLE_PAD_X * 2.0f, ChatLogStyle::BUBBLE_MIN_WIDTH, maxBubbleW);
-        float boxH =
-            static_cast<float>(entry.lineCount) * ChatLogStyle::LINE_HEIGHT + ChatLogStyle::BUBBLE_PAD_Y * 2.0f;
-
-        float labelH = (entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H;
-        float blockH = labelH + boxH;
-
-        LayoutItem item{};
-        item.logIndex = i;
-        item.boxW = boxW;
-        item.boxH = boxH;
-        item.totalBlockH = blockH;
-        item.boxY = totalContentH + labelH;
-
-        if (entry.speaker == LogSpeaker::Self)
-        {
-            item.boxX = (panelX + panelW) - ChatLogStyle::CHAT_SIDE_PADDING - boxW;
-        }
-        else if (entry.speaker == LogSpeaker::Enemy)
-        {
-            item.boxX = panelX + ChatLogStyle::CHAT_SIDE_PADDING;
-        }
-        else
-        {
-            item.boxX = panelX + (panelW - boxW) * 0.5f;
-        }
-
-        layoutItems.push_back(item);
-        totalContentH += blockH + ChatLogStyle::ENTRY_GAP_Y;
-    }
-
-    if (totalContentH > ChatLogStyle::ENTRY_GAP_Y)
-    {
-        totalContentH -= ChatLogStyle::ENTRY_GAP_Y;
-    }
-
-    m_maxScrollY = std::max(0.0f, totalContentH - contentHeight);
-    m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
-
-    float baseOffsetY = (totalContentH <= contentHeight) ? contentTop : (contentBottom - totalContentH + m_scrollY);
+    PanelBounds bounds = CalculatePanelBounds(screenWidth, screenHeight);
+    float baseOffsetY = 0.0f;
+    std::vector<LayoutItem> layoutItems = BuildLayout(bounds, baseOffsetY);
 
     batchColor->Begin();
-
-    DrawRect(0.0f, 0.0f, screenWidth, screenHeight, Vector4(0.0f, 0.0f, 0.0f, 0.45f));
-
-    DrawRect(panelX - 2.0f, panelY - 2.0f, panelW + 4.0f, panelH + 4.0f, Vector4(0.35f, 0.45f, 0.65f, 0.9f));
-    DrawRect(panelX, panelY, panelW, panelH, Vector4(0.06f, 0.08f, 0.14f, 0.92f));
-    DrawRect(panelX, panelY, panelW, ChatLogStyle::HEADER_HEIGHT, Vector4(0.12f, 0.16f, 0.28f, 0.98f));
-
-    DrawRect(panelX, statusBarY, panelW, ChatLogStyle::STATUS_BAR_HEIGHT, Vector4(0.09f, 0.12f, 0.20f, 0.96f));
-    DrawRect(panelX, statusBarY + ChatLogStyle::STATUS_BAR_HEIGHT - 1.0f, panelW, 1.0f,
-             Vector4(0.35f, 0.45f, 0.65f, 0.65f));
-
-    for (const auto& item : layoutItems)
-    {
-        const auto& entry = m_logs[item.logIndex];
-        float drawY = baseOffsetY + item.boxY;
-        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
-        float bottomEdge = drawY + item.boxH;
-
-        if (topEdge < contentTop || bottomEdge > contentBottom)
-            continue;
-
-        if (entry.speaker == LogSpeaker::Self)
-        {
-            Vector4 borderCol(0.30f, 0.65f, 1.0f, 0.95f);
-            Vector4 fillCol(0.12f, 0.32f, 0.58f, 0.95f);
-
-            DrawRect(item.boxX - 2.0f, drawY - 2.0f, item.boxW + 4.0f, item.boxH + 4.0f, borderCol);
-            DrawRect(item.boxX, drawY, item.boxW, item.boxH, fillCol);
-
-            float tailX = item.boxX + item.boxW;
-            float tailY = drawY + 14.0f;
-            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), borderCol);
-            VertexPositionColor t1(Vector3(tailX + ChatLogStyle::TAIL_SIZE, tailY + 6.0f, 0.0f), borderCol);
-            VertexPositionColor t2(Vector3(tailX, tailY + 14.0f, 0.0f), borderCol);
-            batchColor->DrawTriangle(t0, t1, t2);
-        }
-        else if (entry.speaker == LogSpeaker::Enemy)
-        {
-            Vector4 borderCol(1.0f, 0.45f, 0.35f, 0.95f);
-            Vector4 fillCol(0.48f, 0.16f, 0.16f, 0.95f);
-
-            DrawRect(item.boxX - 2.0f, drawY - 2.0f, item.boxW + 4.0f, item.boxH + 4.0f, borderCol);
-            DrawRect(item.boxX, drawY, item.boxW, item.boxH, fillCol);
-
-            float tailX = item.boxX;
-            float tailY = drawY + 14.0f;
-            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), borderCol);
-            VertexPositionColor t1(Vector3(tailX, tailY + 14.0f, 0.0f), borderCol);
-            VertexPositionColor t2(Vector3(tailX - ChatLogStyle::TAIL_SIZE, tailY + 6.0f, 0.0f), borderCol);
-            batchColor->DrawTriangle(t0, t1, t2);
-        }
-        else
-        {
-            Vector4 borderCol(0.85f, 0.72f, 0.25f, 0.9f);
-            Vector4 fillCol(0.18f, 0.17f, 0.12f, 0.92f);
-
-            DrawRect(item.boxX - 1.5f, drawY - 1.5f, item.boxW + 3.0f, item.boxH + 3.0f, borderCol);
-            DrawRect(item.boxX, drawY, item.boxW, item.boxH, fillCol);
-        }
-    }
-
+    RenderPanelBackground(batchColor, bounds, screenWidth, screenHeight);
+    RenderBubbles(batchColor, bounds, layoutItems, baseOffsetY);
     batchColor->End();
 
-    debugRenderer.DrawText(Vector2(panelX + 20.0f, panelY + 10.0f), Vector4(0.9f, 0.95f, 1.0f, 1.0f),
-                           L"BATTLE LOG  (ホイールでスクロール / LOGボタンで閉じる)");
-
-    int remainingTurns = std::max(0, maxTurns - currentTurn);
-    wchar_t statusBuf[128] = {};
-    swprintf_s(statusBuf, L"【現在手数】 %d / %d手 (残り %d手)      【陣地塗り】 青(1P): %dマス  vs  赤(2P): %dマス",
-               currentTurn, maxTurns, remainingTurns, p1PaintedTiles, p2PaintedTiles);
-    debugRenderer.DrawText(Vector2(panelX + 20.0f, statusBarY + 6.0f), Vector4(0.65f, 0.92f, 1.0f, 1.0f), statusBuf);
-
-    for (const auto& item : layoutItems)
-    {
-        const auto& entry = m_logs[item.logIndex];
-        float drawY = baseOffsetY + item.boxY;
-        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
-        float bottomEdge = drawY + item.boxH;
-
-        if (topEdge < contentTop || bottomEdge > contentBottom)
-            continue;
-
-        if (entry.speaker == LogSpeaker::Self)
-        {
-            debugRenderer.DrawText(Vector2(item.boxX + item.boxW - 52.0f, topEdge - 2.0f),
-                                   Vector4(0.55f, 0.85f, 1.0f, 1.0f), L"YOU");
-            debugRenderer.DrawText(Vector2(item.boxX + ChatLogStyle::BUBBLE_PAD_X, drawY + ChatLogStyle::BUBBLE_PAD_Y),
-                                   Colors::White, entry.text);
-        }
-        else if (entry.speaker == LogSpeaker::Enemy)
-        {
-            debugRenderer.DrawText(Vector2(item.boxX, topEdge - 2.0f), Vector4(1.0f, 0.65f, 0.55f, 1.0f), L"OPPONENT");
-            debugRenderer.DrawText(Vector2(item.boxX + ChatLogStyle::BUBBLE_PAD_X, drawY + ChatLogStyle::BUBBLE_PAD_Y),
-                                   Colors::White, entry.text);
-        }
-        else
-        {
-            debugRenderer.DrawText(Vector2(item.boxX + ChatLogStyle::BUBBLE_PAD_X, drawY + ChatLogStyle::BUBBLE_PAD_Y),
-                                   Vector4(1.0f, 0.92f, 0.45f, 1.0f), entry.text);
-        }
-    }
+    RenderTexts(debugRenderer, bounds, layoutItems, baseOffsetY, currentTurn, maxTurns, p1PaintedTiles, p2PaintedTiles);
 
     effectColor->SetWorld(Matrix::Identity);
     effectColor->SetView(Matrix::Identity);

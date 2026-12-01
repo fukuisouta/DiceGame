@@ -19,7 +19,7 @@
 
 #include "Network/NetworkLobbyUI.h"
 #include "Framework/SoundManager.h"
-#include "ParticleManager.h"
+#include "Framework/ParticleManager.h"
 
 // タイトルシーン定数定義
 namespace TitleConstants

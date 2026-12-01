@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "NetworkManager.h"
+#include "Framework/NetworkManager.h"
 #include "NetworkPackets.h"
 #include <functional>
 #include <string>
@@ -13,7 +13,25 @@ public:
     DiceGameNetworkManager() = default;
     ~DiceGameNetworkManager() override = default;
 
-    // --- ロビー・プレイヤー情報・ルーム管理用ヘルパー ---
+    // 切断処理（基底クラスのソケット破棄に加え、ゲーム固有状態もリセット）
+    void ForceDisconnect()
+    {
+        NetworkManager::ForceDisconnect();
+        m_assignedPlayerType = 0;
+        m_opponentName = "Opponent";
+    }
+
+    // --- プレイヤーロール・情報・ルーム管理用ヘルパー ---
+
+    uint8_t GetAssignedPlayerType() const
+    {
+        return m_assignedPlayerType;
+    }
+
+    void SetAssignedPlayerType(uint8_t playerType)
+    {
+        m_assignedPlayerType = playerType;
+    }
 
     void SetLocalPlayerName(const std::string& name)
     {
@@ -249,6 +267,7 @@ private:
     OnWorldSyncCallback m_onWorldSync;
     OnSkillUseCallback m_onSkillUse;
 
+    uint8_t m_assignedPlayerType = 0;
     std::string m_localPlayerName = "Player";
     std::string m_opponentName = "Opponent";
 };

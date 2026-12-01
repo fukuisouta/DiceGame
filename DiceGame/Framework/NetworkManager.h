@@ -1,13 +1,10 @@
 ﻿#pragma once
 
-#include "pch.h"
 #include <vector>
 #include <cstdint>
 #include <string>
-#include <functional>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include "NetworkPackets.h"
 
 namespace NetworkConstants
 {
@@ -16,10 +13,14 @@ namespace NetworkConstants
     constexpr int RECV_BUFFER_SIZE = 1024;
     constexpr int LISTEN_BACKLOG = 1;
     constexpr const char* DEFAULT_LOOPBACK_IP = "127.0.0.1";
+    constexpr size_t PACKET_SIZE_HEADER_BYTES = sizeof(uint16_t);
 }
 
+// ローカルIPv4アドレス文字列を取得するユーティリティ関数
 std::string GetLocalIPAddress();
 
+// WinSock2を用いた汎用非同期TCP通信基底クラス
+// パケット先頭2バイト(uint16_t)をパケット全体サイズとして自動フレーミングする
 class NetworkManager
 {
 public:
@@ -36,45 +37,34 @@ public:
     bool Initialize();
     void Shutdown();
     void ForceDisconnect();
+
     bool StartHost(uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
     bool ConnectToHost(const char* ipAddress, uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
+
+    // ソケットの受信・パケット切り出し更新（派生クラス側で毎フレーム呼び出す）
     void Update();
+
+    // 指定バイト列の完全送信（部分送信ループ対応）
     bool SendPacket(const void* packetData, uint16_t size);
+
+    // 受信済み完全パケットを1つ取り出す（キューが空の場合 false）
     bool PopPacket(std::vector<uint8_t>& outPacket);
 
-    void SetOnDiceResult(std::function<void(int)> callback)
+    // 派生クラスでパケット解析・コールバック実行を実装する拡張ポイント
+    virtual void DispatchPackets()
     {
-        m_onDiceResult = callback;
+        Update();
     }
-    void SetOnMovePiece(std::function<void(int, int, int, int)> callback)
-    {
-        m_onMovePiece = callback;
-    }
-
-    void SendDiceResult(int steps);
-    void SendMovePiece(int fromX, int fromY, int toX, int toY);
-    virtual void DispatchPackets();
 
     bool IsConnected() const
     {
         return m_isConnected;
     }
+
     Mode GetMode() const
     {
         return m_mode;
     }
-
-    uint8_t GetAssignedPlayerType() const
-    {
-        return m_assignedPlayerType;
-    }
-    void SetAssignedPlayerType(uint8_t playerType)
-    {
-        m_assignedPlayerType = playerType;
-    }
-
-protected:
-    uint8_t m_assignedPlayerType = 0;
 
 private:
     void SetNonBlocking(SOCKET sock);
@@ -87,7 +77,4 @@ private:
 
     std::vector<uint8_t> m_recvBuffer;
     std::vector<std::vector<uint8_t>> m_incomingPackets;
-
-    std::function<void(int)> m_onDiceResult;
-    std::function<void(int, int, int, int)> m_onMovePiece;
 };

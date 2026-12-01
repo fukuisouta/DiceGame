@@ -7,11 +7,9 @@
 #include <cwchar>
 #include <cstdarg>
 #include <wrl/client.h>
-#include <Effects.h>
-#include <PrimitiveBatch.h>
-#include <VertexTypes.h>
-#include <WICTextureLoader.h>
-#include <GeometricPrimitive.h>
+#include <Mouse.h>
+#include <Keyboard.h>
+
 #include "ImaseLib/SceneManager.h"
 #include "GameContext.h"
 #include "../SceneId.h"
@@ -19,11 +17,12 @@
 #include "DiceBattleAI.h"
 #include "GridField.h"
 #include "PieceDropAnimator.h"
-#include "Framework/ObjectData.h"
-#include "Framework/SoundManager.h"
-
+#include "FirstTurnController.h"
+#include "NetworkSyncCoordinator.h"
+#include "SceneEnvironmentRenderer.h"
+#include "KnockbackEffectManager.h"
 #include "GameLogManager.h"
-#include "ParticleManager.h"
+#include "Framework/ParticleManager.h"
 #include "MovableTileCalculator.h"
 #include "CameraManager.h"
 #include "GamePlayUIController.h"
@@ -31,8 +30,7 @@
 #include "PieceMovementController.h"
 #include "TurnManager.h"
 #include "DiceViewerController.h"
-#include "Dice/KnockbackDice.h"
-#include "Dice/Dice.h"
+#include "Framework/SoundManager.h"
 
 class Dice;
 
@@ -43,7 +41,6 @@ namespace GamePlayBaseConstants
     constexpr float DEFAULT_AI_THINK_DELAY = 1.0f;         // AIの思考ディレイ時間（秒）
     constexpr float DEFAULT_NOTICE_DURATION = 1.5f;        // ターン通知の標準表示時間（秒）
     constexpr float GAME_START_NOTICE_DURATION = 1.8f;     // ゲーム開始通知の表示時間（秒）
-    constexpr float KNOCKBACK_DURATION = 0.8f;             // 撃破ダイス吹っ飛びアニメーション時間（秒）
     constexpr int DEFEAT_PARTICLE_COUNT = 30;              // 被弾時の発生エフェクト粒子数
     constexpr int LOG_BUTTON_CLICK_PARTICLE_COUNT = 20;    // ログボタンクリック時の粒子数
     constexpr int CAMERA_BUTTON_CLICK_PARTICLE_COUNT = 20; // カメラ切り替え時の粒子数
@@ -51,20 +48,12 @@ namespace GamePlayBaseConstants
     constexpr int DICE_FACE_COUNT = 6;                     // ダイスの面数
     constexpr size_t LOG_BUFFER_SIZE = 512;                // ログフォーマット用バッファサイズ
 
-    constexpr float FOV_ANGLE_Y = 45.0f; // 画角 (度)
-    constexpr float NEAR_PLANE = 0.1f;   // 近平面
-    constexpr float FAR_PLANE = 1000.0f; // 遠平面
-
-    constexpr float SELECTION_MARKER_SIZE = 0.8f;     // 選択マーカーの底面サイズ
-    constexpr float SELECTION_MARKER_HEIGHT = 1.0f;   // 選択マーカーの高さサイズ
-    constexpr int SELECTION_MARKER_TESSELLATION = 12; // 選択マーカーの分割数
-
-    constexpr float NOTICE_TEXT_X_RATIO = 0.5f;    // ターン通知表示位置X割合
-    constexpr float NOTICE_TEXT_Y_RATIO = 0.35f;   // ターン通知表示位置Y割合
-    constexpr float NOTICE_TEXT_CHAR_WIDTH = 8.0f; // ターン通知テキスト1文字幅
+    constexpr float FOV_ANGLE_Y = CameraManagerConstants::DEFAULT_FOV_DEG;
+    constexpr float NEAR_PLANE = CameraManagerConstants::DEFAULT_NEAR_PLANE;
+    constexpr float FAR_PLANE = CameraManagerConstants::DEFAULT_FAR_PLANE;
 }
 
-// ゲームプレイシーンの共通基底クラス
+// ゲームプレイシーンの共通基底クラス（各システムの統合・進行管理専用）
 class GamePlaySceneBase : public Imase::SceneBase<SceneId, GameContext>
 {
 public:
@@ -78,7 +67,6 @@ public:
     void TriggerTurnNotice(const std::wstring& text, float duration = GamePlayBaseConstants::DEFAULT_NOTICE_DURATION);
     void ResetMoveState();
 
-    // 振り直しスキル使用時などにロール連打ロックを解除する関数
     void UnlockRollButton()
     {
         m_hasClickedRollThisTurn = false;
@@ -99,13 +87,11 @@ public:
                             const DirectX::SimpleMath::Vector3& victimPos,
                             const std::string& modelPath = "Resources/Models/Dice.cmo")
     {
-        auto kbDice = std::make_unique<KnockbackDice>();
-        kbDice->Initialize(device, context, modelPath);
-        kbDice->TriggerKnockback(attackerPos, victimPos, GamePlayBaseConstants::KNOCKBACK_DURATION);
-        m_knockbackDiceList.push_back(std::move(kbDice));
+        m_knockbackManager.Spawn(device, context, attackerPos, victimPos, modelPath);
     }
 
 protected:
+    // 各ゲームモード（Original / Advance）固有の拡張ポイント
     virtual void OnModeEnter(GameContext& gameContext) = 0;
     virtual void OnModeUpdate(float dt, GameContext& gameContext) = 0;
     virtual void OnModeRender2D(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
@@ -114,74 +100,47 @@ protected:
     virtual void OnModeGridClicked(int gridX, int gridY, GameContext& gameContext) = 0;
 
     void SendHostWorldSync(GameContext& gameContext);
-    void LoadSceneFromJson(GameContext& gameContext, const std::string& filePath);
     Dice* GetTargetDiceInstance();
     std::vector<MovableTileInfo> GetMovableTiles() const;
 
 private:
-    void RenderFirstTurnSpotlight(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
-                                  const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj);
+    void LoadDiceFaceTextures(ID3D11Device* device);
 
-    DirectX::SimpleMath::Vector3 m_p1FirstStartPos;
-    DirectX::SimpleMath::Vector3 m_p1FirstTargetPos;
-    DirectX::SimpleMath::Vector3 m_p2FirstStartPos;
-    DirectX::SimpleMath::Vector3 m_p2FirstTargetPos;
-    float m_firstRollTotalDuration = 1.2f;
-    float m_spotlightAlpha = 0.0f;
-
-    void StartFirstTurnRoll(GameContext& gameContext);
-    void UpdateFirstTurnPhase(float dt, GameContext& gameContext);
-    static DirectX::SimpleMath::Quaternion GetDiceFaceRotation(int face);
+    bool UpdateIntroPhases(float dt, GameContext& gameContext);
+    bool HandleDebugShortcuts(const DirectX::Keyboard::State& kbState, DirectX::Keyboard::KeyboardStateTracker& kb);
+    bool UpdateMatchJudge(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
+                          const DirectX::Mouse::State& mouseState, DirectX::Mouse::ButtonStateTracker& mouseTracker,
+                          DirectX::Keyboard::KeyboardStateTracker& kb, PlayerType myPlayerType);
+    void HandleJustLandedDice(GameContext& gameContext, PlayerType myPlayerType);
+    void HandleGlobalUIButtons(const DirectX::Mouse::State& mouseState,
+                               DirectX::Mouse::ButtonStateTracker& mouseTracker);
+    void HandlePlayerTurnInput(GameContext& gameContext, const DirectX::Mouse::State& mouseState,
+                               DirectX::Mouse::ButtonStateTracker& mouseTracker,
+                               DirectX::Keyboard::KeyboardStateTracker& kb, const DirectX::Keyboard::State& kbState,
+                               float screenWidth, float screenHeight, bool isPlayer2, PlayerType myPlayerType,
+                               bool isCtrlPressed);
+    void LogTurnCompletionIfNeeded(int prevTurnCount);
 
 protected:
     GridField m_field;
     DiceBattleGame m_gameLogic;
-
-    std::vector<std::unique_ptr<KnockbackDice>> m_knockbackDiceList;
+    KnockbackEffectManager m_knockbackManager;
 
     DiceBattleAI m_ai;
     PieceDropAnimator m_dropAnimator;
+    FirstTurnController m_firstTurnController;
+    NetworkSyncCoordinator m_networkSyncCoordinator;
+    SceneEnvironmentRenderer m_environmentRenderer;
     ParticleManager m_particleManager;
     GameLogManager m_logManager;
     CameraManager m_cameraManager;
 
     GamePlayUIController m_uiController;
     std::unique_ptr<GameJudgeManager> m_judgeManager;
-
     PieceMovementController m_movementController;
     TurnManager m_turnManager;
     DiceViewerController m_diceViewerController;
 
-    std::vector<PlacedObject> m_placedObjects;
-    std::vector<PlacedObject> m_loadedObjects;
-
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>> m_primitiveBatch;
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch;
-    std::unique_ptr<DirectX::BasicEffect> m_effect;
-    std::unique_ptr<DirectX::BasicEffect> m_colorEffect;
     std::array<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>, 7> m_diceCountTextures;
-
-    std::unique_ptr<DirectX::GeometricPrimitive> m_selectionMarker;
-    float m_markerAnimTimer = 0.0f;
-
-    bool m_hasClickedRollThisTurn = false; // 連打による二重ロール防止ロック
-
-    // --- 先攻・後攻決定ダイスロール演出用メンバ ---
-    enum class FirstTurnPhase
-    {
-        Rolling,       // 両プレイヤーのダイス回転演出中
-        WaitingServer, // 相手のダイス結果とサーバー判定待ち
-        ShowingResult, // 出目結果と先攻発表表示中
-        Done           // 決定完了（通常対戦中）
-    };
-
-    FirstTurnPhase m_firstTurnPhase = FirstTurnPhase::Rolling;
-    Dice m_p1FirstDice; // 1P（青）の先攻決め演出用ダイス
-    Dice m_p2FirstDice; // 2P（赤）の先攻決め演出用ダイス
-    float m_firstRollTimer = 0.0f;
-    int m_myFirstRollValue = 0;
-    int m_p1ResultRoll = 0;
-    int m_p2ResultRoll = 0;
-    uint8_t m_decidedFirstPlayer = 0;
-    bool m_hasReceivedFirstResult = false;
+    bool m_hasClickedRollThisTurn = false;
 };

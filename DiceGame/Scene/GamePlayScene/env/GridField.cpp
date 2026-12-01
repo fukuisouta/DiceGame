@@ -282,4 +282,26 @@ void GridField::Render(ID3D11DeviceContext* context, const CommonStates& states,
         m_texEffect->SetAlpha(GridFieldStyleConstants::DEFAULT_ALPHA);
         context->OMSetDepthStencilState(states.DepthDefault(), 0);
     }
+
+}
+
+// レイと盤面平面(Y=0)の交点から格子座標を算出する
+bool GridField::RayToGrid(const Vector3& rayOrigin, const Vector3& rayDir, int& outGridX, int& outGridY) const
+{
+    if (std::abs(rayDir.y) <= 0.0001f || m_cellSize <= 0.0f)
+    {
+        outGridX = -1;
+        outGridY = -1;
+        return false;
+    }
+
+    float t = -rayOrigin.y / rayDir.y;
+    Vector3 hitPoint = rayOrigin + rayDir * t;
+
+    float startX = -(m_width * m_cellSize * GridFieldConstants::HALF_SCALE);
+    float startZ = (m_height * m_cellSize * GridFieldConstants::HALF_SCALE);
+
+    outGridX = static_cast<int>(std::floor((hitPoint.x - startX) / m_cellSize));
+    outGridY = static_cast<int>(std::floor((startZ - hitPoint.z) / m_cellSize));
+    return true;
 }

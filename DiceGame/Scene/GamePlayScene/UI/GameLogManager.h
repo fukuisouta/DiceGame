@@ -22,6 +22,7 @@ namespace Imase
 namespace LogConstants
 {
     constexpr size_t FORMAT_BUFFER_SIZE = 512; // ログフォーマット用バッファサイズ
+    constexpr int DEFAULT_MAX_TURNS = 20;      // デフォルト最大手数
 }
 
 // 対戦行動ログの蓄積・チャット吹き出し表示およびUIボタン管理クラス
@@ -63,8 +64,8 @@ public:
 
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor, DirectX::BasicEffect* effectColor,
-                float screenWidth, float screenHeight, int currentTurn = 0, int maxTurns = 20, int p1PaintedTiles = 0,
-                int p2PaintedTiles = 0);
+                float screenWidth, float screenHeight, int currentTurn = 0,
+                int maxTurns = LogConstants::DEFAULT_MAX_TURNS, int p1PaintedTiles = 0, int p2PaintedTiles = 0);
 
     void RenderButton(ID3D11DeviceContext* context, DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* batch,
                       DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout);
@@ -89,6 +90,39 @@ public:
     {
         m_logButtonRect = rect;
     }
+
+private:
+    struct LayoutItem
+    {
+        size_t logIndex = 0;
+        float boxX = 0.0f;
+        float boxY = 0.0f;
+        float boxW = 0.0f;
+        float boxH = 0.0f;
+    };
+
+    struct PanelBounds
+    {
+        float panelX = 0.0f;
+        float panelY = 0.0f;
+        float panelW = 0.0f;
+        float panelH = 0.0f;
+        float statusBarY = 0.0f;
+        float contentTop = 0.0f;
+        float contentBottom = 0.0f;
+        float contentHeight = 0.0f;
+    };
+
+    PanelBounds CalculatePanelBounds(float screenWidth, float screenHeight) const;
+    std::vector<LayoutItem> BuildLayout(const PanelBounds& bounds, float& outBaseOffsetY);
+
+    void RenderPanelBackground(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
+                               const PanelBounds& bounds, float screenWidth, float screenHeight) const;
+    void RenderBubbles(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor, const PanelBounds& bounds,
+                       const std::vector<LayoutItem>& layoutItems, float baseOffsetY) const;
+    void RenderTexts(Imase::DebugRenderer& debugRenderer, const PanelBounds& bounds,
+                     const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn, int maxTurns,
+                     int p1PaintedTiles, int p2PaintedTiles) const;
 
 private:
     std::vector<LogEntry> m_logs;        // チャットログ履歴
