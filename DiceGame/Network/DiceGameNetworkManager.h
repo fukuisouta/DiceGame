@@ -1,27 +1,44 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: DiceGameNetworkManager.h
+// 作成者: 福井爽太
+// 概要: DiceGame専用のルーム管理・ゲーム内パケット送受信・コールバック配信を行う通信クラス
+//--------------------------------------------------------------------------------------
+#pragma once
+
 #include "Framework/NetworkManager.h"
 #include "NetworkPackets.h"
 #include <functional>
 #include <string>
 #include <vector>
-#include <cstring>
+
+// DiceGame通信用の定数定義
+namespace DiceNetworkConstants
+{
+    constexpr int INVALID_TARGET_COORD = -1;      // ターゲット座標未指定時のデフォルト値
+    constexpr uint8_t UNASSIGNED_PLAYER_TYPE = 0; // プレイヤーロール未割り当て時の値
+    constexpr uint8_t FLAG_PRIVATE_ROOM = 1;      // プライベートルームフラグ値
+    constexpr uint8_t FLAG_PUBLIC_ROOM = 0;       // 公開ルームフラグ値
+}
 
 // DiceGame 専用のネットワーク制御派生クラス
 class DiceGameNetworkManager : public NetworkManager
 {
 public:
+    using OnMatchStartCallback = std::function<void(uint8_t assignedPlayerType)>;
+    using OnFirstTurnResultCallback = std::function<void(int p1Roll, int p2Roll, uint8_t firstPlayer)>;
+    using OnDiceResultCallback = std::function<void(int steps)>;
+    using OnMovePieceCallback = std::function<void(int fromX, int fromY, int toX, int toY)>;
+    using OnEndTurnCallback = std::function<void()>;
+    using OnWorldSyncCallback = std::function<void(const MsgWorldSync& syncPkt)>;
+    using OnSkillUseCallback = std::function<void(uint8_t skillType, int targetX, int targetY)>;
+
     DiceGameNetworkManager() = default;
     ~DiceGameNetworkManager() override = default;
 
     // 切断処理（基底クラスのソケット破棄に加え、ゲーム固有状態もリセット）
-    void ForceDisconnect()
-    {
-        NetworkManager::ForceDisconnect();
-        m_assignedPlayerType = 0;
-        m_opponentName = "Opponent";
-    }
+    void ForceDisconnect();
 
-    // --- プレイヤーロール・情報・ルーム管理用ヘルパー ---
+    // --- プレイヤーロール・情報・ルーム管理用アクセサ ---
 
     uint8_t GetAssignedPlayerType() const
     {
@@ -33,10 +50,7 @@ public:
         m_assignedPlayerType = playerType;
     }
 
-    void SetLocalPlayerName(const std::string& name)
-    {
-        m_localPlayerName = name.empty() ? "Player" : name;
-    }
+    void SetLocalPlayerName(const std::string& name);
 
     const std::string& GetLocalPlayerName() const
     {
@@ -53,221 +67,76 @@ public:
         return m_opponentName;
     }
 
-    void SendCreateRoom(uint8_t gameMode, bool isPrivate, const std::string& password)
-    {
-        MsgCreateRoom pkt{};
-        pkt.header.size = sizeof(MsgCreateRoom);
-        pkt.header.type = PacketType::CS_CreateRoom;
-        pkt.gameMode = gameMode;
-        pkt.isPrivate = isPrivate ? 1 : 0;
-        strncpy_s(pkt.password, sizeof(pkt.password), password.c_str(), _TRUNCATE);
-        strncpy_s(pkt.hostName, sizeof(pkt.hostName), m_localPlayerName.c_str(), _TRUNCATE);
-        SendPacket(&pkt, sizeof(pkt));
-    }
+    // --- ルーム管理パケット送信ヘルパー ---
 
-    void SendCancelRoom()
-    {
-        PacketHeader pkt{};
-        pkt.size = sizeof(PacketHeader);
-        pkt.type = PacketType::CS_CancelRoom;
-        SendPacket(&pkt, sizeof(pkt));
-    }
+    void SendCreateRoom(uint8_t gameMode, bool isPrivate, const std::string& password);
+    void SendCancelRoom();
+    void SendRequestRoomList();
+    void SendJoinRoom(uint32_t roomId, const std::string& password);
 
-    void SendRequestRoomList()
-    {
-        PacketHeader pkt{};
-        pkt.size = sizeof(PacketHeader);
-        pkt.type = PacketType::CS_RequestRoomList;
-        SendPacket(&pkt, sizeof(pkt));
-    }
+    // --- ゲーム内パケット送信ヘルパー ---
 
-    void SendJoinRoom(uint32_t roomId, const std::string& password)
-    {
-        MsgJoinRoom pkt{};
-        pkt.header.size = sizeof(MsgJoinRoom);
-        pkt.header.type = PacketType::CS_JoinRoom;
-        pkt.roomId = roomId;
-        strncpy_s(pkt.password, sizeof(pkt.password), password.c_str(), _TRUNCATE);
-        strncpy_s(pkt.guestName, sizeof(pkt.guestName), m_localPlayerName.c_str(), _TRUNCATE);
-        SendPacket(&pkt, sizeof(pkt));
-    }
+    bool SendFirstTurnRoll(int rollValue);
+    bool SendDiceResult(int steps);
+    bool SendMovePiece(int fromX, int fromY, int toX, int toY);
+    bool SendSkillUse(uint8_t skillType, int targetX = DiceNetworkConstants::INVALID_TARGET_COORD,
+                      int targetY = DiceNetworkConstants::INVALID_TARGET_COORD);
+    bool SendEndTurn();
 
-    // --- ゲーム内送信用ヘルパー関数 ---
+    // --- 受信コールバック登録 ---
 
-    bool SendFirstTurnRoll(int rollValue)
+    void SetOnMatchStart(OnMatchStartCallback callback)
     {
-        MsgFirstTurnRoll msg{};
-        msg.header.size = sizeof(MsgFirstTurnRoll);
-        msg.header.type = PacketType::CS_FirstTurnRoll;
-        msg.rollValue = rollValue;
-        return SendPacket(&msg, sizeof(msg));
+        m_onMatchStart = std::move(callback);
     }
-
-    bool SendDiceResult(int steps)
+    void SetOnFirstTurnResult(OnFirstTurnResultCallback callback)
     {
-        MsgDiceResult msg{};
-        msg.header.size = sizeof(MsgDiceResult);
-        msg.header.type = PacketType::SC_DiceResult;
-        msg.steps = steps;
-        return SendPacket(&msg, sizeof(msg));
+        m_onFirstTurnResult = std::move(callback);
     }
-
-    bool SendMovePiece(int fromX, int fromY, int toX, int toY)
+    void SetOnDiceResult(OnDiceResultCallback callback)
     {
-        MsgMovePiece msg{};
-        msg.header.size = sizeof(MsgMovePiece);
-        msg.header.type = PacketType::CS_MovePiece;
-        msg.fromX = fromX;
-        msg.fromY = fromY;
-        msg.toX = toX;
-        msg.toY = toY;
-        return SendPacket(&msg, sizeof(msg));
+        m_onDiceResult = std::move(callback);
     }
-
-    bool SendSkillUse(uint8_t skillType, int targetX = -1, int targetY = -1)
+    void SetOnMovePiece(OnMovePieceCallback callback)
     {
-        MsgSkillUse msg{};
-        msg.header.size = sizeof(MsgSkillUse);
-        msg.header.type = PacketType::CS_SkillUse;
-        msg.skillType = skillType;
-        msg.targetX = targetX;
-        msg.targetY = targetY;
-        return SendPacket(&msg, sizeof(msg));
+        m_onMovePiece = std::move(callback);
     }
-
-    bool SendEndTurn()
+    void SetOnEndTurn(OnEndTurnCallback callback)
     {
-        PacketHeader msg{};
-        msg.size = sizeof(PacketHeader);
-        msg.type = PacketType::CS_EndTurn;
-        return SendPacket(&msg, sizeof(msg));
+        m_onEndTurn = std::move(callback);
     }
-
-    // --- 受信ハンドリング処理 ---
-
-    using OnMatchStartCallback = std::function<void(uint8_t assignedPlayerType)>;
-    using OnFirstTurnResultCallback = std::function<void(int p1Roll, int p2Roll, uint8_t firstPlayer)>;
-    using OnDiceResultCallback = std::function<void(int steps)>;
-    using OnMovePieceCallback = std::function<void(int fromX, int fromY, int toX, int toY)>;
-    using OnEndTurnCallback = std::function<void()>;
-    using OnWorldSyncCallback = std::function<void(const MsgWorldSync& syncPkt)>;
-    using OnSkillUseCallback = std::function<void(uint8_t skillType, int targetX, int targetY)>;
-
-    void SetOnMatchStart(OnMatchStartCallback cb)
+    void SetOnWorldSync(OnWorldSyncCallback callback)
     {
-        m_onMatchStart = cb;
+        m_onWorldSync = std::move(callback);
     }
-    void SetOnFirstTurnResult(OnFirstTurnResultCallback cb)
+    void SetOnSkillUse(OnSkillUseCallback callback)
     {
-        m_onFirstTurnResult = cb;
-    }
-    void SetOnDiceResult(OnDiceResultCallback cb)
-    {
-        m_onDiceResult = cb;
-    }
-    void SetOnMovePiece(OnMovePieceCallback cb)
-    {
-        m_onMovePiece = cb;
-    }
-    void SetOnEndTurn(OnEndTurnCallback cb)
-    {
-        m_onEndTurn = cb;
-    }
-    void SetOnWorldSync(OnWorldSyncCallback cb)
-    {
-        m_onWorldSync = cb;
-    }
-    void SetOnSkillUse(OnSkillUseCallback cb)
-    {
-        m_onSkillUse = cb;
+        m_onSkillUse = std::move(callback);
     }
 
     // 受信パケットの安全な一括解析およびコールバック実行を行う関数
-    void DispatchPackets() override
-    {
-        Update();
-
-        std::vector<uint8_t> packet;
-        while (PopPacket(packet))
-        {
-            if (packet.size() < sizeof(PacketHeader))
-                continue;
-
-            const PacketHeader* header = reinterpret_cast<const PacketHeader*>(packet.data());
-
-            if (header->type == PacketType::SC_MatchStart)
-            {
-                if (packet.size() >= sizeof(MsgMatchStart))
-                {
-                    const auto* msg = reinterpret_cast<const MsgMatchStart*>(packet.data());
-                    m_assignedPlayerType = msg->assignedPlayerType;
-                    m_opponentName = msg->opponentName;
-                    if (m_onMatchStart)
-                    {
-                        m_onMatchStart(m_assignedPlayerType);
-                    }
-                }
-            }
-            else if (header->type == PacketType::SC_FirstTurnResult)
-            {
-                if (m_onFirstTurnResult && packet.size() >= sizeof(MsgFirstTurnResult))
-                {
-                    const auto* msg = reinterpret_cast<const MsgFirstTurnResult*>(packet.data());
-                    m_onFirstTurnResult(msg->p1Roll, msg->p2Roll, msg->firstPlayer);
-                }
-            }
-            else if (header->type == PacketType::SC_DiceResult)
-            {
-                if (m_onDiceResult && packet.size() >= sizeof(MsgDiceResult))
-                {
-                    const auto* msg = reinterpret_cast<const MsgDiceResult*>(packet.data());
-                    m_onDiceResult(msg->steps);
-                }
-            }
-            else if (header->type == PacketType::CS_MovePiece)
-            {
-                if (m_onMovePiece && packet.size() >= sizeof(MsgMovePiece))
-                {
-                    const auto* msg = reinterpret_cast<const MsgMovePiece*>(packet.data());
-                    m_onMovePiece(msg->fromX, msg->fromY, msg->toX, msg->toY);
-                }
-            }
-            else if (header->type == PacketType::CS_EndTurn)
-            {
-                if (m_onEndTurn)
-                {
-                    m_onEndTurn();
-                }
-            }
-            else if (header->type == PacketType::CS_SkillUse)
-            {
-                if (m_onSkillUse && packet.size() >= sizeof(MsgSkillUse))
-                {
-                    const auto* msg = reinterpret_cast<const MsgSkillUse*>(packet.data());
-                    m_onSkillUse(msg->skillType, msg->targetX, msg->targetY);
-                }
-            }
-            else if (header->type == PacketType::SC_WorldSync)
-            {
-                if (m_onWorldSync && packet.size() >= sizeof(MsgWorldSync))
-                {
-                    const auto* msg = reinterpret_cast<const MsgWorldSync*>(packet.data());
-                    m_onWorldSync(*msg);
-                }
-            }
-        }
-    }
+    void DispatchPackets() override;
 
 private:
-    OnMatchStartCallback m_onMatchStart;
-    OnFirstTurnResultCallback m_onFirstTurnResult;
-    OnDiceResultCallback m_onDiceResult;
-    OnMovePieceCallback m_onMovePiece;
-    OnEndTurnCallback m_onEndTurn;
-    OnWorldSyncCallback m_onWorldSync;
-    OnSkillUseCallback m_onSkillUse;
+    // 個別パケットのデシリアライズおよびコールバック実行ヘルパー
+    void DispatchSinglePacket(const std::vector<uint8_t>& packet);
+    void HandleMatchStartPacket(const std::vector<uint8_t>& packet);
+    void HandleFirstTurnResultPacket(const std::vector<uint8_t>& packet) const;
+    void HandleDiceResultPacket(const std::vector<uint8_t>& packet) const;
+    void HandleMovePiecePacket(const std::vector<uint8_t>& packet) const;
+    void HandleSkillUsePacket(const std::vector<uint8_t>& packet) const;
+    void HandleWorldSyncPacket(const std::vector<uint8_t>& packet) const;
 
-    uint8_t m_assignedPlayerType = 0;
+private:
+    OnMatchStartCallback m_onMatchStart = nullptr;
+    OnFirstTurnResultCallback m_onFirstTurnResult = nullptr;
+    OnDiceResultCallback m_onDiceResult = nullptr;
+    OnMovePieceCallback m_onMovePiece = nullptr;
+    OnEndTurnCallback m_onEndTurn = nullptr;
+    OnWorldSyncCallback m_onWorldSync = nullptr;
+    OnSkillUseCallback m_onSkillUse = nullptr;
+
+    uint8_t m_assignedPlayerType = DiceNetworkConstants::UNASSIGNED_PLAYER_TYPE;
     std::string m_localPlayerName = "Player";
     std::string m_opponentName = "Opponent";
 };

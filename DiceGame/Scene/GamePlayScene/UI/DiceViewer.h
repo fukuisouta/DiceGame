@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: DiceViewer.h
+// 作成者: 福井爽太
+// 概要: 単体ダイスの自由回転・ズーム詳細チェック用モデル・カメラビュー管理クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <DirectXMath.h>
 #include "SimpleMath.h"
@@ -69,7 +74,7 @@ public:
     }
 
     // ダイスの元の向き（回転姿勢）を引き継いでカメラ/回転をリセットする関数
-    // 引数 initialRotation: 引き継ぐ姿勢姿態
+    // 引数 initialRotation: 引き継ぐ姿勢
     void ResetCameraWithRotation(const DirectX::SimpleMath::Quaternion& initialRotation)
     {
         m_rotation = initialRotation;
@@ -92,6 +97,13 @@ public:
     // プロジェクション行列を取得する関数
     // 戻り値: プロジェクション行列
     DirectX::SimpleMath::Matrix GetProjectionMatrix() const;
+
+private:
+    // マウス左ドラッグ操作によるダイス回転クォータニオン更新を行うヘルパー関数
+    void UpdateDragRotation(const DirectX::Mouse::State& mouseState);
+
+    // マウスホイール操作によるカメラ距離ズーム更新を行うヘルパー関数
+    void UpdateWheelZoom(int scrollWheelValue);
 
 private:
     bool m_isOpen = false;     // モードオープン表示フラグ

@@ -1,7 +1,11 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: NetworkUI.h
+// 作成者: 福井爽太
+// 概要: デバッグ・テスト用の簡易ネットワーク接続設定ImGuiを描画・制御するクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <string>
-#include <vector>
 #include "Framework/NetworkManager.h"
 
 // 簡易デバッグUI定数定義
@@ -22,7 +26,6 @@ public:
     void Initialize();
 
     // ImGui によるテストUI描画を行う関数
-    // 引数 networkManager: 通信マネージャーの参照
     void RenderUI(NetworkManager& networkManager);
 
     // デバッグUIの表示状態を取得する関数
@@ -36,6 +39,16 @@ public:
     {
         m_isVisible = visible;
     }
+
+private:
+    // 現在の接続状態に応じてステータスメッセージを更新する関数
+    void UpdateConnectionStatus(const NetworkManager& networkManager);
+
+    // ホスト（部屋主）として待機するUIセクションを描画する関数
+    void RenderHostSection(NetworkManager& networkManager);
+
+    // クライアント（参加者）として接続するUIセクションを描画する関数
+    void RenderClientSection(NetworkManager& networkManager);
 
 private:
     bool m_isVisible = true;                                           // UI表示中フラグ

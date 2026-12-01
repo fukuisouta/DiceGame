@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: NetworkManager.h
+// 作成者: 福井爽太
+// 概要: WinSock2を用いた非同期TCP通信およびパケット自動フレーミングを行う基底クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <vector>
 #include <cstdint>
@@ -14,6 +19,7 @@ namespace NetworkConstants
     constexpr int LISTEN_BACKLOG = 1;
     constexpr const char* DEFAULT_LOOPBACK_IP = "127.0.0.1";
     constexpr size_t PACKET_SIZE_HEADER_BYTES = sizeof(uint16_t);
+    constexpr WORD WSA_VERSION = MAKEWORD(2, 2);
 }
 
 // ローカルIPv4アドレス文字列を取得するユーティリティ関数
@@ -34,11 +40,19 @@ public:
     NetworkManager();
     virtual ~NetworkManager();
 
+    // WinSockライブラリの初期化を行う
     bool Initialize();
+
+    // 通信を終了しリソースを解放する
     void Shutdown();
+
+    // ソケットを強制切断し内部バッファをクリアする
     void ForceDisconnect();
 
+    // ホスト（サーバー）として待機ソケットを開始する
     bool StartHost(uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
+
+    // 指定IPアドレスのホストへクライアントとして接続する
     bool ConnectToHost(const char* ipAddress, uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
 
     // ソケットの受信・パケット切り出し更新（派生クラス側で毎フレーム呼び出す）
@@ -67,7 +81,20 @@ public:
     }
 
 private:
+    // ソケットをノンブロッキングモードおよびNagle無効化に設定する
     void SetNonBlocking(SOCKET sock);
+
+    // 指定ソケットを即時切断しINVALID_SOCKETへリセットする
+    void CloseSocket(SOCKET& sock);
+
+    // ホスト待機中にクライアントからの新規接続を受け付ける
+    void AcceptPendingClient();
+
+    // 接続中ソケットから受信バッファへデータを読み込む
+    void ReceiveSocketData();
+
+    // 受信バッファから先頭サイズヘッダに基づき完全パケットを切り出す
+    void ExtractCompletePackets();
 
 private:
     SOCKET m_listenSocket = INVALID_SOCKET;

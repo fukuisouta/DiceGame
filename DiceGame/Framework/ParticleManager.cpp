@@ -1,10 +1,14 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: ParticleManager.cpp
+// 作成者: 福井爽太
+// 概要: 画面タップ・UIクリック時の2Dパーティクルエフェクトを生成・更新・描画するマネージャークラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "ParticleManager.h"
+#include <array>
+#include <cmath>
 
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
-
-// パーティクルスタイル定数定義（マクロ衝突を防ぐため PARTICLE_SIZE_MIN/MAX に変更）
+// パーティクルスタイル定数定義
 namespace ParticleStyleConstants
 {
     constexpr float VELOCITY_FRICTION = 0.92f; // 物理減速摩擦力
@@ -14,22 +18,25 @@ namespace ParticleStyleConstants
     constexpr float PARTICLE_SIZE_MAX = 14.0f; // 粒子最大サイズ
     constexpr float LIFE_MIN = 0.3f;           // 粒子最小寿命 (秒)
     constexpr float LIFE_MAX = 0.6f;           // 粒子最大寿命 (秒)
+    constexpr float HALF_SCALE = 0.5f;         // サイズ半減計算用定数
+    constexpr size_t COLOR_PALETTE_COUNT = 4;  // 粒子カラーパレット数
 }
 
-// 初期化
+// パイプラインリソースの初期化
 void ParticleManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
-    m_primitiveBatch = std::make_unique<PrimitiveBatch<VertexPositionColor>>(context);
-    m_effect = std::make_unique<BasicEffect>(device);
+    m_primitiveBatch = std::make_unique<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>>(context);
+    m_effect = std::make_unique<DirectX::BasicEffect>(device);
     m_effect->SetTextureEnabled(false);
     m_effect->SetVertexColorEnabled(true);
 
-    void const* colorByteCode;
-    size_t colorByteCodeLength;
+    const void* colorByteCode = nullptr;
+    size_t colorByteCodeLength = 0;
     m_effect->GetVertexShaderBytecode(&colorByteCode, &colorByteCodeLength);
 
-    device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount, colorByteCode,
-                              colorByteCodeLength, m_inputLayout.ReleaseAndGetAddressOf());
+    device->CreateInputLayout(DirectX::VertexPositionColor::InputElements,
+                              DirectX::VertexPositionColor::InputElementCount, colorByteCode, colorByteCodeLength,
+                              m_inputLayout.ReleaseAndGetAddressOf());
 }
 
 // 物理・寿命更新
@@ -54,14 +61,17 @@ void ParticleManager::Update(float dt)
 
 // 汎用単体描画
 void ParticleManager::Render(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
-                             const CommonStates& states)
+                             const DirectX::CommonStates& states)
 {
     if (m_particles.empty() || !m_primitiveBatch || !m_effect || !m_inputLayout)
+    {
         return;
+    }
 
-    Matrix orthoProj = Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
-    m_effect->SetWorld(Matrix::Identity);
-    m_effect->SetView(Matrix::Identity);
+    DirectX::SimpleMath::Matrix orthoProj =
+        DirectX::SimpleMath::Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
+    m_effect->SetWorld(DirectX::SimpleMath::Matrix::Identity);
+    m_effect->SetView(DirectX::SimpleMath::Matrix::Identity);
     m_effect->SetProjection(orthoProj);
 
     context->OMSetBlendState(states.AlphaBlend(), nullptr, 0xFFFFFFFF);
@@ -73,64 +83,85 @@ void ParticleManager::Render(ID3D11DeviceContext* context, float screenWidth, fl
 }
 
 // 描画実行
-void ParticleManager::Render(ID3D11DeviceContext* context, PrimitiveBatch<VertexPositionColor>* primitiveBatch,
-                             BasicEffect* effect)
+void ParticleManager::Render(ID3D11DeviceContext* context,
+                             DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* primitiveBatch,
+                             DirectX::BasicEffect* effect)
 {
     if (m_particles.empty() || !primitiveBatch || !effect)
+    {
         return;
+    }
 
     effect->Apply(context);
     primitiveBatch->Begin();
 
-    for (const auto& p : m_particles)
+    for (const auto& particle : m_particles)
     {
-        float halfSize = p.size * 0.5f;
-
-        VertexPositionColor vTop(Vector3(p.position.x, p.position.y - halfSize, 0.0f), p.color);
-        VertexPositionColor vRight(Vector3(p.position.x + halfSize, p.position.y, 0.0f), p.color);
-        VertexPositionColor vBottom(Vector3(p.position.x, p.position.y + halfSize, 0.0f), p.color);
-        VertexPositionColor vLeft(Vector3(p.position.x - halfSize, p.position.y, 0.0f), p.color);
-
-        primitiveBatch->DrawTriangle(vTop, vRight, vLeft);
-        primitiveBatch->DrawTriangle(vLeft, vRight, vBottom);
+        DrawParticleDiamond(particle, primitiveBatch);
     }
 
     primitiveBatch->End();
 }
 
-// クリック粒子発生
-void ParticleManager::SpawnClickParticles(float x, float y, int count)
+// 単一パーティクルをひし形ポリゴンとしてバッチへ描画
+void ParticleManager::DrawParticleDiamond(const Particle2D& particle,
+                                          DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* primitiveBatch) const
 {
-    static std::mt19937 rng(std::random_device{}());
-    std::uniform_real_distribution<float> distAngle(0.0f, XM_2PI);
+    float halfSize = particle.size * ParticleStyleConstants::HALF_SCALE;
+
+    DirectX::VertexPositionColor vTop(
+        DirectX::SimpleMath::Vector3(particle.position.x, particle.position.y - halfSize, 0.0f), particle.color);
+    DirectX::VertexPositionColor vRight(
+        DirectX::SimpleMath::Vector3(particle.position.x + halfSize, particle.position.y, 0.0f), particle.color);
+    DirectX::VertexPositionColor vBottom(
+        DirectX::SimpleMath::Vector3(particle.position.x, particle.position.y + halfSize, 0.0f), particle.color);
+    DirectX::VertexPositionColor vLeft(
+        DirectX::SimpleMath::Vector3(particle.position.x - halfSize, particle.position.y, 0.0f), particle.color);
+
+    primitiveBatch->DrawTriangle(vTop, vRight, vLeft);
+    primitiveBatch->DrawTriangle(vLeft, vRight, vBottom);
+}
+
+// 単一クリック粒子のパラメータ生成
+Particle2D ParticleManager::CreateClickParticle(float posX, float posY, std::mt19937& rng) const
+{
+    static const std::array<DirectX::SimpleMath::Vector4, ParticleStyleConstants::COLOR_PALETTE_COUNT> COLOR_PALETTE = {
+        DirectX::SimpleMath::Vector4(1.0f, 0.9f, 0.3f, 1.0f), DirectX::SimpleMath::Vector4(1.0f, 1.0f, 1.0f, 1.0f),
+        DirectX::SimpleMath::Vector4(1.0f, 0.5f, 0.1f, 1.0f), DirectX::SimpleMath::Vector4(0.4f, 0.9f, 1.0f, 1.0f)};
+
+    std::uniform_real_distribution<float> distAngle(0.0f, DirectX::XM_2PI);
     std::uniform_real_distribution<float> distSpeed(ParticleStyleConstants::SPEED_MIN,
                                                     ParticleStyleConstants::SPEED_MAX);
-    // ★ SIZE_MIN / SIZE_MAX から PARTICLE_SIZE_MIN / PARTICLE_SIZE_MAX へ修正
     std::uniform_real_distribution<float> distSize(ParticleStyleConstants::PARTICLE_SIZE_MIN,
                                                    ParticleStyleConstants::PARTICLE_SIZE_MAX);
     std::uniform_real_distribution<float> distLife(ParticleStyleConstants::LIFE_MIN, ParticleStyleConstants::LIFE_MAX);
+    std::uniform_int_distribution<size_t> distColor(0, COLOR_PALETTE.size() - 1);
 
-    std::vector<Vector4> colors = {Vector4(1.0f, 0.9f, 0.3f, 1.0f), Vector4(1.0f, 1.0f, 1.0f, 1.0f),
-                                   Vector4(1.0f, 0.5f, 0.1f, 1.0f), Vector4(0.4f, 0.9f, 1.0f, 1.0f)};
-    std::uniform_int_distribution<int> distColor(0, static_cast<int>(colors.size()) - 1);
+    float angle = distAngle(rng);
+    float speed = distSpeed(rng);
+
+    Particle2D particle = {};
+    particle.position = DirectX::SimpleMath::Vector2(posX, posY);
+    particle.velocity = DirectX::SimpleMath::Vector2(std::cos(angle) * speed, std::sin(angle) * speed);
+    particle.color = COLOR_PALETTE[distColor(rng)];
+    particle.size = distSize(rng);
+    particle.life = distLife(rng);
+    particle.maxLife = particle.life;
+    return particle;
+}
+
+// クリック粒子発生
+void ParticleManager::SpawnClickParticles(float posX, float posY, int count)
+{
+    static std::mt19937 rng(std::random_device{}());
 
     for (int i = 0; i < count; ++i)
     {
-        float angle = distAngle(rng);
-        float speed = distSpeed(rng);
-
-        Particle2D p;
-        p.position = Vector2(x, y);
-        p.velocity = Vector2(cosf(angle) * speed, sinf(angle) * speed);
-        p.color = colors[distColor(rng)];
-        p.size = distSize(rng);
-        p.life = distLife(rng);
-        p.maxLife = p.life;
-        m_particles.push_back(p);
+        m_particles.push_back(CreateClickParticle(posX, posY, rng));
     }
 }
 
-// クリア
+// 全パーティクル消去
 void ParticleManager::Clear()
 {
     m_particles.clear();

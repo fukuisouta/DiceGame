@@ -1,7 +1,12 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: SoundManager.cpp
+// 作成者: 福井爽太
+// 概要: BGMおよびSEの読み込み・再生・停止・音量調整を一括管理するシングルトンクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "SoundManager.h"
 
-std::string SoundManager::ToKey(BGMType type)
+std::string SoundManager::ConvertBGMTypeToKey(BGMType type)
 {
     switch (type)
     {
@@ -18,7 +23,7 @@ std::string SoundManager::ToKey(BGMType type)
     }
 }
 
-std::string SoundManager::ToKey(SEType type)
+std::string SoundManager::ConvertSETypeToKey(SEType type)
 {
     switch (type)
     {
@@ -65,7 +70,9 @@ void SoundManager::Update()
 bool SoundManager::LoadBGM(const std::string& key, const std::wstring& filePath)
 {
     if (!m_audioEngine)
+    {
         return false;
+    }
 
     try
     {
@@ -83,7 +90,9 @@ bool SoundManager::LoadBGM(const std::string& key, const std::wstring& filePath)
 bool SoundManager::LoadSE(const std::string& key, const std::wstring& filePath)
 {
     if (!m_audioEngine)
+    {
         return false;
+    }
 
     try
     {
@@ -97,14 +106,19 @@ bool SoundManager::LoadSE(const std::string& key, const std::wstring& filePath)
     }
 }
 
+// 同一BGMが既に再生中かどうかの判定
+bool SoundManager::IsSameBGMPlaying(const std::string& key) const
+{
+    return (m_isPlaying && m_currentBGMKey == key && m_currentBGMInstance &&
+            m_currentBGMInstance->GetState() == DirectX::SoundState::PLAYING);
+}
+
 // 指定したキー名のBGMを再生
 void SoundManager::PlayBGM(const std::string& key, bool loop, float volume)
 {
-    // 同一BGMが既に再生中の場合は再スタートせず継続する
-    if (m_isPlaying && m_currentBGMKey == key && m_currentBGMInstance)
+    if (IsSameBGMPlaying(key))
     {
-        if (m_currentBGMInstance->GetState() == DirectX::SoundState::PLAYING)
-            return;
+        return;
     }
 
     StopBGM();
@@ -144,22 +158,22 @@ void SoundManager::PlaySE(const std::string& key, float volume)
 // enum版互換オーバーロード
 bool SoundManager::LoadBGM(BGMType type, const std::wstring& filePath)
 {
-    return LoadBGM(ToKey(type), filePath);
+    return LoadBGM(ConvertBGMTypeToKey(type), filePath);
 }
 
 bool SoundManager::LoadSE(SEType type, const std::wstring& filePath)
 {
-    return LoadSE(ToKey(type), filePath);
+    return LoadSE(ConvertSETypeToKey(type), filePath);
 }
 
 void SoundManager::PlayBGM(BGMType type, bool loop, float volume)
 {
-    PlayBGM(ToKey(type), loop, volume);
+    PlayBGM(ConvertBGMTypeToKey(type), loop, volume);
 }
 
 void SoundManager::PlaySE(SEType type, float volume)
 {
-    PlaySE(ToKey(type), volume);
+    PlaySE(ConvertSETypeToKey(type), volume);
 }
 
 // 現在再生中のBGMを停止

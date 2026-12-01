@@ -1,4 +1,10 @@
+//--------------------------------------------------------------------------------------
+// File: Card.h
+// 作成者: 福井爽太
+// 概要: スキルカードの単体データ・表示パラメータ・ヒットテスト管理クラス
+//--------------------------------------------------------------------------------------
 #pragma once
+
 #include <string>
 #include <d3d11.h>
 #include <SimpleMath.h>
@@ -28,11 +34,12 @@ class Card
 public:
     Card(CardType type, const std::wstring& name, ID3D11ShaderResourceView* texture,
          const std::wstring& description = L"")
-        : m_type(type), m_name(name), m_texture(texture), m_description(description), m_position(0.0f, 0.0f),
+        : m_type(type), m_name(name), m_description(description), m_texture(texture), m_position(0.0f, 0.0f),
           m_size(CardConstants::DEFAULT_CARD_WIDTH, CardConstants::DEFAULT_CARD_HEIGHT), m_isHovered(false),
           m_isUsed(false)
     {
     }
+    ~Card() = default;
 
     // カードの種別を取得する関数
     // 戻り値: CardType
@@ -128,13 +135,14 @@ public:
     }
 
 private:
-    CardType m_type;                               // カード種別
-    std::wstring m_name;                           // カード名
-    std::wstring m_description;                    // カード説明文
+    CardType m_type = CardType::Destroy;           // カード種別
+    std::wstring m_name = {};                      // カード名
+    std::wstring m_description = {};               // カード説明文
     ID3D11ShaderResourceView* m_texture = nullptr; // テクスチャ参照
 
-    DirectX::SimpleMath::Vector2 m_position; // 表示位置
-    DirectX::SimpleMath::Vector2 m_size;     // 表示サイズ
-    bool m_isHovered = false;                // ホバーフラグ
-    bool m_isUsed = false;                   // 使用済みフラグ
+    DirectX::SimpleMath::Vector2 m_position = {0.0f, 0.0f}; // 表示位置
+    DirectX::SimpleMath::Vector2 m_size = {CardConstants::DEFAULT_CARD_WIDTH,
+                                           CardConstants::DEFAULT_CARD_HEIGHT}; // 表示サイズ
+    bool m_isHovered = false;                                                   // ホバーフラグ
+    bool m_isUsed = false;                                                      // 使用済みフラグ
 };

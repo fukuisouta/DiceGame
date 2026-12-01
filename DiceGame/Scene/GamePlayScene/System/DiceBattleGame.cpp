@@ -1,51 +1,67 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: DiceBattleGame.cpp
+// 作成者: 福井爽太
+// 概要: ダイスバトルのゲームルール・状態遷移・戦闘解決・勝敗判定・全コマ管理を行うメインモデルクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "DiceBattleGame.h"
 #include "Framework/SoundManager.h"
 #include <algorithm>
 #include <cmath>
 #include <random>
 
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
-
-// 歩数（1〜3）に応じた標準ダイス回転姿勢の取得（StepDice.h の面定義と完全一致）
-static Quaternion GetStepDiceQuaternion(int stepValue)
+namespace
 {
-    switch (stepValue)
+    // 歩数（1〜3）に応じた標準ダイス回転姿勢の取得（StepDice.h の面定義と完全一致）
+    DirectX::SimpleMath::Quaternion GetStepDiceQuaternion(int stepValue)
     {
-        case 1:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitZ, XM_PIDIV2);
-        case 2:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitX, -XM_PIDIV2);
-        case 3:
-            return Quaternion::Identity;
-        default:
-            return Quaternion::Identity;
+        switch (stepValue)
+        {
+            case 1:
+                return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitZ,
+                                                                            DirectX::XM_PIDIV2);
+            case 2:
+                return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                            -DirectX::XM_PIDIV2);
+            case 3:
+                return DirectX::SimpleMath::Quaternion::Identity;
+            default:
+                return DirectX::SimpleMath::Quaternion::Identity;
+        }
+    }
+
+    // 任意回転を最も近い90度単位にスナップ補正
+    DirectX::SimpleMath::Quaternion SnapToNearest90Degrees(const DirectX::SimpleMath::Quaternion& q)
+    {
+        const DirectX::SimpleMath::Vector3 angles = q.ToEuler();
+        constexpr float HALF_PI = DirectX::XM_PIDIV2;
+
+        const float rx = std::round(angles.x / HALF_PI) * HALF_PI;
+        const float ry = std::round(angles.y / HALF_PI) * HALF_PI;
+        const float rz = std::round(angles.z / HALF_PI) * HALF_PI;
+
+        return DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(ry, rx, rz);
     }
 }
 
-// 任意回転を最も近い90度単位にスナップ補正
-Quaternion SnapToNearest90Degrees(const Quaternion& q)
+// スナップ姿勢から現在の上面出目を算出
+int GetFaceFromRotation(const DirectX::SimpleMath::Quaternion& rot)
 {
-    Vector3 angles = q.ToEuler();
-    const float halfPi = XM_PIDIV2;
+    DirectX::SimpleMath::Quaternion normalizedRot = rot;
+    normalizedRot.Normalize();
+    const DirectX::SimpleMath::Quaternion snappedRot = SnapToNearest90Degrees(normalizedRot);
 
-    float rx = std::round(angles.x / halfPi) * halfPi;
-    float ry = std::round(angles.y / halfPi) * halfPi;
-    float rz = std::round(angles.z / halfPi) * halfPi;
-
-    return Quaternion::CreateFromYawPitchRoll(ry, rx, rz);
+    Dice tempDice = {};
+    return tempDice.GetTopFaceFromRotation(snappedRot);
 }
 
-// スナップ姿勢から現在の上面出目を算出
-int GetFaceFromRotation(const Quaternion& rot)
+std::string DiceBattleGame::GetPieceModelPath(PlayerType owner, PieceType type)
 {
-    Quaternion normalizedRot = rot;
-    normalizedRot.Normalize();
-    Quaternion snappedRot = SnapToNearest90Degrees(normalizedRot);
-
-    Dice tempDice;
-    return tempDice.GetTopFaceFromRotation(snappedRot);
+    if (owner == PlayerType::Player1)
+    {
+        return (type == PieceType::King) ? "Resources/Models/KDice.cmo" : "Resources/Models/BlueDice.cmo";
+    }
+    return (type == PieceType::King) ? "Resources/Models/EKDice.cmo" : "Resources/Models/RedDice.cmo";
 }
 
 // 初期化
@@ -74,68 +90,27 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     // 盤面の塗りカラーを未塗装で初期化
     m_tileColors.assign(m_boardHeight, std::vector<TileColor>(m_boardWidth, TileColor::None));
 
-    auto bindDiceSound = [](float volume) { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); };
+    const auto bindDiceSound = [](float volume) { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); };
 
-    float cellSize = DiceBattleConstants::CELL_SIZE;
-    float leftEdgeX = -(BOARD_WIDTH * cellSize * 0.5f) - 3.0f;
+    const float cellSize = DiceBattleConstants::CELL_SIZE;
+    const float leftEdgeX =
+        -(BOARD_WIDTH * cellSize * DiceBattleConstants::HALF_SCALE) - DiceBattleConstants::STEP_DICE_EDGE_OFFSET_X;
     m_stepDice.Initialize(device, context, "Resources/Models/hDice.cmo");
     m_stepDice.SetOnPlaySoundCallback(bindDiceSound);
-    m_stepDice.SetPosition(Vector3(leftEdgeX, -10.0f, -8.0f));
+    m_stepDice.SetPosition(DirectX::SimpleMath::Vector3(leftEdgeX, DiceBattleConstants::STEP_DICE_HIDDEN_Y,
+                                                        -DiceBattleConstants::STEP_DICE_THROW_OFFSET_Z));
 
-    auto AddPiece = [&](PlayerType owner, PieceType type, int gx, int gy)
-    {
-        BoardPiece piece;
-        piece.owner = owner;
-        piece.type = type;
-        piece.gridX = gx;
-        piece.gridY = gy;
-        piece.initialX = gx;
-        piece.initialY = gy;
-        piece.isActive = true;
-        piece.rotProgress = 1.0f;
+    AddPieceAt(0, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(2, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(4, 0, PlayerType::Player2, PieceType::King, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(6, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(8, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
 
-        piece.diceInstance = std::make_shared<Dice>();
-
-        std::string modelPath;
-        if (owner == PlayerType::Player1)
-        {
-            modelPath = (type == PieceType::King) ? "Resources/Models/KDice.cmo" : "Resources/Models/BlueDice.cmo";
-        }
-        else
-        {
-            modelPath = (type == PieceType::King) ? "Resources/Models/EKDice.cmo" : "Resources/Models/RedDice.cmo";
-        }
-
-        piece.diceInstance->Initialize(device, context, modelPath);
-        piece.diceInstance->SetOnPlaySoundCallback(bindDiceSound);
-
-        Vector3 initialPos = GridToWorldPosition(gx, gy);
-        piece.diceInstance->SetPosition(initialPos);
-
-        piece.startRot = Quaternion::Identity;
-        piece.targetRot = Quaternion::Identity;
-        piece.diceInstance->SetRotation(Quaternion::Identity);
-
-        piece.startPos = initialPos;
-        piece.targetPos = initialPos;
-
-        // 初期配置マスを所有プレイヤーのカラーで塗る
-        PaintTile(gx, gy, owner);
-
-        m_pieces.push_back(piece);
-    };
-
-    AddPiece(PlayerType::Player2, PieceType::Pawn, 0, 0);
-    AddPiece(PlayerType::Player2, PieceType::Pawn, 2, 0);
-    AddPiece(PlayerType::Player2, PieceType::King, 4, 0);
-    AddPiece(PlayerType::Player2, PieceType::Pawn, 6, 0);
-    AddPiece(PlayerType::Player2, PieceType::Pawn, 8, 0);
-
-    AddPiece(PlayerType::Player1, PieceType::Pawn, 0, 8);
-    AddPiece(PlayerType::Player1, PieceType::Pawn, 2, 8);
-    AddPiece(PlayerType::Player1, PieceType::King, 4, 8);
-    AddPiece(PlayerType::Player1, PieceType::Pawn, 6, 8);
-    AddPiece(PlayerType::Player1, PieceType::Pawn, 8, 8);
+    AddPieceAt(0, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(2, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(4, 8, PlayerType::Player1, PieceType::King, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(6, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(8, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
 }
 
 // 同期パケット構築
@@ -144,14 +119,14 @@ void DiceBattleGame::BuildWorldSyncPacket(MsgWorldSync& outPacket) const
     outPacket.header.size = sizeof(MsgWorldSync);
     outPacket.header.type = PacketType::SC_WorldSync;
 
-    Vector3 sPos = m_stepDice.GetPosition();
-    Quaternion sRot = m_stepDice.GetRotation();
+    const DirectX::SimpleMath::Vector3 sPos = m_stepDice.GetPosition();
+    const DirectX::SimpleMath::Quaternion sRot = m_stepDice.GetRotation();
     outPacket.stepDiceTransform = {sPos.x, sPos.y, sPos.z, sRot.x, sRot.y, sRot.z, sRot.w};
 
     outPacket.pieceCount = static_cast<uint8_t>(m_pieces.size());
-    for (size_t i = 0; i < m_pieces.size() && i < 10; ++i)
+    for (size_t i = 0; i < m_pieces.size() && i < DiceBattleConstants::MAX_SYNC_PIECES; ++i)
     {
-        const auto& p = m_pieces[i];
+        const BoardPiece& p = m_pieces[i];
         outPacket.pieces[i].owner = static_cast<uint8_t>(p.owner);
         outPacket.pieces[i].type = static_cast<uint8_t>(p.type);
         outPacket.pieces[i].gridX = static_cast<int8_t>(p.gridX);
@@ -160,8 +135,8 @@ void DiceBattleGame::BuildWorldSyncPacket(MsgWorldSync& outPacket) const
 
         if (p.diceInstance)
         {
-            Vector3 pos = p.diceInstance->GetPosition();
-            Quaternion rot = p.diceInstance->GetRotation();
+            const DirectX::SimpleMath::Vector3 pos = p.diceInstance->GetPosition();
+            const DirectX::SimpleMath::Quaternion rot = p.diceInstance->GetRotation();
             outPacket.pieces[i].transform = {pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w};
         }
     }
@@ -173,16 +148,17 @@ void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
     // 1P（相手）のターン中のみ、ホストの歩数ダイス位置・姿勢を反映する（2P自身のターン中は自分のダイス結果を保護）
     if (!m_isWaitingForRoll && m_currentTurn == PlayerType::Player1)
     {
-        Vector3 sPos(syncData.stepDiceTransform.posX, syncData.stepDiceTransform.posY, syncData.stepDiceTransform.posZ);
-        Quaternion sRot(syncData.stepDiceTransform.rotX, syncData.stepDiceTransform.rotY,
-                        syncData.stepDiceTransform.rotZ, syncData.stepDiceTransform.rotW);
+        const DirectX::SimpleMath::Vector3 sPos(syncData.stepDiceTransform.posX, syncData.stepDiceTransform.posY,
+                                                syncData.stepDiceTransform.posZ);
+        const DirectX::SimpleMath::Quaternion sRot(syncData.stepDiceTransform.rotX, syncData.stepDiceTransform.rotY,
+                                                   syncData.stepDiceTransform.rotZ, syncData.stepDiceTransform.rotW);
         m_stepDice.SetPosition(sPos);
         m_stepDice.SetRotation(sRot);
     }
 
     for (size_t i = 0; i < syncData.pieceCount && i < m_pieces.size(); ++i)
     {
-        auto& p = m_pieces[i];
+        BoardPiece& p = m_pieces[i];
         const auto& src = syncData.pieces[i];
 
         if (p.isActive && src.isActive && (p.gridX != src.gridX || p.gridY != src.gridY))
@@ -196,8 +172,9 @@ void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
 
         if (p.diceInstance && p.rotProgress >= 1.0f)
         {
-            Vector3 pos(src.transform.posX, src.transform.posY, src.transform.posZ);
-            Quaternion rot(src.transform.rotX, src.transform.rotY, src.transform.rotZ, src.transform.rotW);
+            const DirectX::SimpleMath::Vector3 pos(src.transform.posX, src.transform.posY, src.transform.posZ);
+            const DirectX::SimpleMath::Quaternion rot(src.transform.rotX, src.transform.rotY, src.transform.rotZ,
+                                                      src.transform.rotW);
             p.diceInstance->SetPosition(pos);
             p.diceInstance->SetRotation(rot);
             p.startRot = rot;
@@ -209,23 +186,25 @@ void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
 }
 
 // 座標変換
-Vector3 DiceBattleGame::GridToWorldPosition(int gridX, int gridY) const
+DirectX::SimpleMath::Vector3 DiceBattleGame::GridToWorldPosition(int gridX, int gridY) const
 {
-    float cellSize = DiceBattleConstants::CELL_SIZE;
-    float offsetX = -(BOARD_WIDTH - 1) * cellSize * 0.5f;
-    float offsetZ = (BOARD_HEIGHT - 1) * cellSize * 0.5f;
+    const float cellSize = DiceBattleConstants::CELL_SIZE;
+    const float offsetX = -(BOARD_WIDTH - 1) * cellSize * DiceBattleConstants::HALF_SCALE;
+    const float offsetZ = (BOARD_HEIGHT - 1) * cellSize * DiceBattleConstants::HALF_SCALE;
 
-    float x = offsetX + gridX * cellSize;
-    float z = offsetZ - gridY * cellSize;
+    const float x = offsetX + gridX * cellSize;
+    const float z = offsetZ - gridY * cellSize;
 
-    return Vector3(x, 1.0f, z);
+    return DirectX::SimpleMath::Vector3(x, DiceBattleConstants::PIECE_WORLD_Y, z);
 }
 
 // ターン開始
 void DiceBattleGame::StartTurn()
 {
     if (m_isGameOver || m_isWaitingForRoll || m_hasRolledThisTurn || m_remainingSteps > 0)
+    {
         return;
+    }
 
     m_isWaitingForRoll = true;
     m_hasRolledThisTurn = true;
@@ -233,19 +212,22 @@ void DiceBattleGame::StartTurn()
     m_remainingSteps = 0;
     m_justLandedSteps = 0;
 
-    float cellSize = DiceBattleConstants::CELL_SIZE;
-    float leftEdgeX = -(BOARD_WIDTH * cellSize * 0.5f) - 3.0f;
-    float rightEdgeX = (BOARD_WIDTH * cellSize * 0.5f) + 3.0f;
+    const float cellSize = DiceBattleConstants::CELL_SIZE;
+    const float halfBoardWidth = BOARD_WIDTH * cellSize * DiceBattleConstants::HALF_SCALE;
+    const float leftEdgeX = -halfBoardWidth - DiceBattleConstants::STEP_DICE_EDGE_OFFSET_X;
+    const float rightEdgeX = halfBoardWidth + DiceBattleConstants::STEP_DICE_EDGE_OFFSET_X;
 
     if (m_currentTurn == PlayerType::Player1)
     {
-        m_throwStartPos = Vector3(leftEdgeX, 1.0f, -8.0f);
-        m_throwTargetPos = Vector3(leftEdgeX, 1.0f, 0.0f);
+        m_throwStartPos = DirectX::SimpleMath::Vector3(leftEdgeX, DiceBattleConstants::PIECE_WORLD_Y,
+                                                       -DiceBattleConstants::STEP_DICE_THROW_OFFSET_Z);
+        m_throwTargetPos = DirectX::SimpleMath::Vector3(leftEdgeX, DiceBattleConstants::PIECE_WORLD_Y, 0.0f);
     }
     else
     {
-        m_throwStartPos = Vector3(rightEdgeX, 1.0f, 8.0f);
-        m_throwTargetPos = Vector3(rightEdgeX, 1.0f, 0.0f);
+        m_throwStartPos = DirectX::SimpleMath::Vector3(rightEdgeX, DiceBattleConstants::PIECE_WORLD_Y,
+                                                       DiceBattleConstants::STEP_DICE_THROW_OFFSET_Z);
+        m_throwTargetPos = DirectX::SimpleMath::Vector3(rightEdgeX, DiceBattleConstants::PIECE_WORLD_Y, 0.0f);
     }
 
     m_stepDice.SetPosition(m_throwStartPos);
@@ -256,7 +238,9 @@ void DiceBattleGame::StartTurn()
 void DiceBattleGame::StartTurnWithSteps(int fixedSteps)
 {
     if (m_isGameOver || m_isWaitingForRoll || m_hasRolledThisTurn || m_remainingSteps > 0)
+    {
         return;
+    }
 
     m_targetFixedSteps = fixedSteps;
     StartTurn();
@@ -272,114 +256,128 @@ void DiceBattleGame::SetDiceResultImmediately(int steps)
 
     m_stepDice.SetRotation(GetStepDiceQuaternion(steps));
 
-    float cellSize = DiceBattleConstants::CELL_SIZE;
-    float edgeX = (m_currentTurn == PlayerType::Player1) ? (-(BOARD_WIDTH * cellSize * 0.5f) - 3.0f)
-                                                         : ((BOARD_WIDTH * cellSize * 0.5f) + 3.0f);
+    const float cellSize = DiceBattleConstants::CELL_SIZE;
+    const float halfBoardWidth = BOARD_WIDTH * cellSize * DiceBattleConstants::HALF_SCALE;
+    const float edgeX = (m_currentTurn == PlayerType::Player1)
+                            ? (-halfBoardWidth - DiceBattleConstants::STEP_DICE_EDGE_OFFSET_X)
+                            : (halfBoardWidth + DiceBattleConstants::STEP_DICE_EDGE_OFFSET_X);
 
-    m_stepDice.SetPosition(Vector3(edgeX, 1.0f, 0.0f));
+    m_stepDice.SetPosition(DirectX::SimpleMath::Vector3(edgeX, DiceBattleConstants::PIECE_WORLD_Y, 0.0f));
+}
+
+void DiceBattleGame::UpdateStepDiceRoll(float dt)
+{
+    if (!m_isWaitingForRoll)
+    {
+        return;
+    }
+
+    m_rollAnimTimer -= dt;
+
+    if (m_rollAnimTimer > 0.0f)
+    {
+        const float t = 1.0f - (m_rollAnimTimer / DiceBattleConstants::ROLL_ANIM_DURATION);
+        DirectX::SimpleMath::Vector3 currentPos =
+            DirectX::SimpleMath::Vector3::Lerp(m_throwStartPos, m_throwTargetPos, t);
+
+        currentPos.y += std::sin(t * DirectX::XM_PI) * DiceBattleConstants::STEP_DICE_THROW_ARC_HEIGHT;
+        m_stepDice.SetPosition(currentPos);
+
+        static std::mt19937 rng(std::random_device{}());
+        std::uniform_real_distribution<float> dist(-DirectX::XM_PI, DirectX::XM_PI);
+        const DirectX::SimpleMath::Quaternion spinRot =
+            DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(dist(rng), dist(rng), dist(rng));
+        m_stepDice.SetRotation(spinRot);
+    }
+    else
+    {
+        int targetVal = 0;
+        if (m_targetFixedSteps > 0)
+        {
+            targetVal = m_targetFixedSteps;
+            m_remainingSteps = targetVal;
+            m_targetFixedSteps = 0;
+        }
+        else
+        {
+            static std::mt19937 rng(std::random_device{}());
+            std::uniform_int_distribution<int> dist(DiceBattleConstants::MIN_STEP_VALUE,
+                                                    DiceBattleConstants::MAX_STEP_VALUE);
+            targetVal = dist(rng);
+            m_remainingSteps = targetVal;
+        }
+
+        m_stepDice.SetRotation(GetStepDiceQuaternion(targetVal));
+        m_stepDice.SetPosition(m_throwTargetPos);
+        m_isWaitingForRoll = false;
+
+        SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_LAND);
+        m_justLandedSteps = targetVal;
+    }
+}
+
+void DiceBattleGame::UpdatePiecesAnimation(float dt)
+{
+    static float pulseTimer = 0.0f;
+    pulseTimer += dt * DiceBattleConstants::SELECT_PULSE_SPEED;
+    const float pulseIntensity = (std::sin(pulseTimer) * 0.5f + 0.5f) * 0.8f + 0.2f;
+
+    for (auto& piece : m_pieces)
+    {
+        if (!piece.isActive || !piece.diceInstance)
+        {
+            continue;
+        }
+
+        if (piece.rotProgress < 1.0f)
+        {
+            piece.rotProgress += dt * DiceBattleConstants::ROTATION_SPEED;
+            if (piece.rotProgress >= 1.0f)
+            {
+                piece.rotProgress = 1.0f;
+                piece.diceInstance->SetRotation(piece.targetRot);
+                piece.diceInstance->SetPosition(piece.targetPos);
+
+                SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
+            }
+            else
+            {
+                const DirectX::SimpleMath::Quaternion currentRot =
+                    DirectX::SimpleMath::Quaternion::Slerp(piece.startRot, piece.targetRot, piece.rotProgress);
+                piece.diceInstance->SetRotation(currentRot);
+
+                const DirectX::SimpleMath::Vector3 currentPos =
+                    DirectX::SimpleMath::Vector3::Lerp(piece.startPos, piece.targetPos, piece.rotProgress);
+                piece.diceInstance->SetPosition(currentPos);
+            }
+        }
+
+        const bool isSelected = (piece.gridX == m_cursorX && piece.gridY == m_cursorY && piece.owner == m_currentTurn);
+        if (isSelected)
+        {
+            const DirectX::SimpleMath::Vector3 emissive =
+                DirectX::SimpleMath::Vector3(1.0f, 0.9f, 0.3f) * pulseIntensity;
+            piece.diceInstance->SetEmissiveColor(emissive);
+        }
+        else
+        {
+            piece.diceInstance->SetEmissiveColor(DirectX::SimpleMath::Vector3::Zero);
+        }
+
+        piece.diceInstance->Update(dt);
+    }
 }
 
 // フレーム更新処理
 void DiceBattleGame::Update(float dt)
 {
-    if (m_isWaitingForRoll)
-    {
-        m_rollAnimTimer -= dt;
-
-        if (m_rollAnimTimer > 0.0f)
-        {
-            float t = 1.0f - (m_rollAnimTimer / DiceBattleConstants::ROLL_ANIM_DURATION);
-            Vector3 currentPos = Vector3::Lerp(m_throwStartPos, m_throwTargetPos, t);
-
-            float arcHeight = DiceBattleConstants::STEP_DICE_THROW_ARC_HEIGHT;
-            currentPos.y += std::sin(t * XM_PI) * arcHeight;
-
-            m_stepDice.SetPosition(currentPos);
-
-            static std::mt19937 rng(std::random_device{}());
-            std::uniform_real_distribution<float> dist(-XM_PI, XM_PI);
-            Quaternion spinRot = Quaternion::CreateFromYawPitchRoll(dist(rng), dist(rng), dist(rng));
-            m_stepDice.SetRotation(spinRot);
-        }
-        else
-        {
-            int targetVal = 0;
-
-            if (m_targetFixedSteps > 0)
-            {
-                targetVal = m_targetFixedSteps;
-                m_remainingSteps = targetVal;
-                m_targetFixedSteps = 0;
-            }
-            else
-            {
-                static std::mt19937 rng(std::random_device{}());
-                std::uniform_int_distribution<int> dist(1, 3);
-                targetVal = dist(rng);
-                m_remainingSteps = targetVal;
-            }
-
-            m_stepDice.SetRotation(GetStepDiceQuaternion(targetVal));
-            m_stepDice.SetPosition(m_throwTargetPos);
-            m_isWaitingForRoll = false;
-
-            SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_LAND);
-
-            m_justLandedSteps = targetVal;
-        }
-    }
-
-    static float pulseTimer = 0.0f;
-    pulseTimer += dt * 6.0f;
-    float pulseIntensity = (std::sin(pulseTimer) * 0.5f + 0.5f) * 0.8f + 0.2f;
-
-    for (auto& piece : m_pieces)
-    {
-        if (!piece.isActive)
-            continue;
-
-        if (piece.diceInstance)
-        {
-            if (piece.rotProgress < 1.0f)
-            {
-                piece.rotProgress += dt * DiceBattleConstants::ROTATION_SPEED;
-                if (piece.rotProgress >= 1.0f)
-                {
-                    piece.rotProgress = 1.0f;
-                    piece.diceInstance->SetRotation(piece.targetRot);
-                    piece.diceInstance->SetPosition(piece.targetPos);
-
-                    SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
-                }
-                else
-                {
-                    Quaternion currentRot = Quaternion::Slerp(piece.startRot, piece.targetRot, piece.rotProgress);
-                    piece.diceInstance->SetRotation(currentRot);
-
-                    Vector3 currentPos = Vector3::Lerp(piece.startPos, piece.targetPos, piece.rotProgress);
-                    piece.diceInstance->SetPosition(currentPos);
-                }
-            }
-
-            bool isSelected = (piece.gridX == m_cursorX && piece.gridY == m_cursorY && piece.owner == m_currentTurn);
-
-            if (isSelected)
-            {
-                Vector3 emissive = Vector3(1.0f, 0.9f, 0.3f) * pulseIntensity;
-                piece.diceInstance->SetEmissiveColor(emissive);
-            }
-            else
-            {
-                piece.diceInstance->SetEmissiveColor(Vector3::Zero);
-            }
-
-            piece.diceInstance->Update(dt);
-        }
-    }
+    UpdateStepDiceRoll(dt);
+    UpdatePiecesAnimation(dt);
 }
 
 // 描画処理
-void DiceBattleGame::Render(ID3D11DeviceContext* context, CommonStates& states, const Matrix& view, const Matrix& proj)
+void DiceBattleGame::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
+                            const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj)
 {
     if (m_isWaitingForRoll || m_remainingSteps > 0)
     {
@@ -401,7 +399,9 @@ const BoardPiece* DiceBattleGame::GetPieceAt(int x, int y) const
     for (const auto& piece : m_pieces)
     {
         if (piece.isActive && piece.gridX == x && piece.gridY == y)
+        {
             return &piece;
+        }
     }
     return nullptr;
 }
@@ -411,7 +411,32 @@ BoardPiece* DiceBattleGame::GetPieceAt(int x, int y)
     for (auto& piece : m_pieces)
     {
         if (piece.isActive && piece.gridX == x && piece.gridY == y)
+        {
             return &piece;
+        }
+    }
+    return nullptr;
+}
+
+// 表示対象ダイスインスタンスの優先検索（選択中 -> カーソル上 -> 任意の生存コマ）
+Dice* DiceBattleGame::FindTargetDiceInstance(int selectedX, int selectedY, int cursorX, int cursorY) const
+{
+    if (const auto* piece = GetPieceAt(selectedX, selectedY); piece && piece->isActive && piece->diceInstance)
+    {
+        return piece->diceInstance.get();
+    }
+
+    if (const auto* piece = GetPieceAt(cursorX, cursorY); piece && piece->isActive && piece->diceInstance)
+    {
+        return piece->diceInstance.get();
+    }
+
+    for (const auto& piece : m_pieces)
+    {
+        if (piece.isActive && piece.diceInstance)
+        {
+            return piece.diceInstance.get();
+        }
     }
     return nullptr;
 }
@@ -420,9 +445,13 @@ BoardPiece* DiceBattleGame::GetPieceAt(int x, int y)
 void DiceBattleGame::PaintTile(int x, int y, PlayerType owner)
 {
     if (y < 0 || y >= static_cast<int>(m_tileColors.size()))
+    {
         return;
+    }
     if (x < 0 || x >= static_cast<int>(m_tileColors[y].size()))
+    {
         return;
+    }
 
     m_tileColors[y][x] = (owner == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
 }
@@ -439,8 +468,8 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
         {
             m_isGameOver = true;
 
-            int p1Tiles = GetPaintedTileCount(PlayerType::Player1);
-            int p2Tiles = GetPaintedTileCount(PlayerType::Player2);
+            const int p1Tiles = GetPaintedTileCount(PlayerType::Player1);
+            const int p2Tiles = GetPaintedTileCount(PlayerType::Player2);
 
             if (p1Tiles > p2Tiles)
             {
@@ -464,58 +493,88 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
     m_hasRolledThisTurn = false;
 }
 
+void DiceBattleGame::StartPieceRollAnimation(BoardPiece& piece, int fromX, int fromY, int toX, int toY) const
+{
+    if (!piece.diceInstance)
+    {
+        return;
+    }
+
+    const int dx = toX - fromX;
+    const int dy = toY - fromY;
+    const DirectX::SimpleMath::Quaternion currentRot = piece.diceInstance->GetRotation();
+    DirectX::SimpleMath::Quaternion deltaRot = DirectX::SimpleMath::Quaternion::Identity;
+
+    if (dx == 1)
+    {
+        deltaRot = DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitZ,
+                                                                        -DirectX::XM_PIDIV2);
+    }
+    else if (dx == -1)
+    {
+        deltaRot = DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitZ,
+                                                                        DirectX::XM_PIDIV2);
+    }
+    else if (dy == 1)
+    {
+        deltaRot = DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                        -DirectX::XM_PIDIV2);
+    }
+    else if (dy == -1)
+    {
+        deltaRot = DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                        DirectX::XM_PIDIV2);
+    }
+
+    piece.startRot = currentRot;
+    piece.targetRot = SnapToNearest90Degrees(currentRot * deltaRot);
+
+    piece.startPos = GridToWorldPosition(fromX, fromY);
+    piece.targetPos = GridToWorldPosition(toX, toY);
+
+    piece.rotProgress = 0.0f;
+
+    SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
+}
+
 // コマの移動実行
 bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
 {
     if (m_isGameOver || m_isWaitingForRoll || m_remainingSteps <= 0)
+    {
         return false;
+    }
 
     BoardPiece* attacker = GetPieceAt(fromX, fromY);
     if (!attacker || attacker->owner != m_currentTurn)
+    {
         return false;
+    }
 
     if (attacker->rotProgress < 1.0f)
+    {
         return false;
+    }
 
     if (toX < 0 || toX >= m_boardWidth || toY < 0 || toY >= m_boardHeight)
+    {
         return false;
+    }
 
-    int dx = toX - fromX;
-    int dy = toY - fromY;
+    const int dx = toX - fromX;
+    const int dy = toY - fromY;
     if ((std::abs(dx) + std::abs(dy)) != 1)
+    {
         return false;
+    }
 
     BoardPiece* targetPiece = GetPieceAt(toX, toY);
-
     if (targetPiece && targetPiece->owner == m_currentTurn)
     {
         return false;
     }
 
-    if (attacker->diceInstance)
-    {
-        Quaternion currentRot = attacker->diceInstance->GetRotation();
-        Quaternion deltaRot = Quaternion::Identity;
-
-        if (dx == 1)
-            deltaRot = Quaternion::CreateFromAxisAngle(Vector3::UnitZ, -XM_PIDIV2);
-        else if (dx == -1)
-            deltaRot = Quaternion::CreateFromAxisAngle(Vector3::UnitZ, XM_PIDIV2);
-        else if (dy == 1)
-            deltaRot = Quaternion::CreateFromAxisAngle(Vector3::UnitX, -XM_PIDIV2);
-        else if (dy == -1)
-            deltaRot = Quaternion::CreateFromAxisAngle(Vector3::UnitX, XM_PIDIV2);
-
-        attacker->startRot = currentRot;
-        attacker->targetRot = SnapToNearest90Degrees(currentRot * deltaRot);
-
-        attacker->startPos = GridToWorldPosition(fromX, fromY);
-        attacker->targetPos = GridToWorldPosition(toX, toY);
-
-        attacker->rotProgress = 0.0f;
-
-        SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
-    }
+    StartPieceRollAnimation(*attacker, fromX, fromY, toX, toY);
 
     if (targetPiece && targetPiece->owner != m_currentTurn)
     {
@@ -556,8 +615,8 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
 // 対戦バトル解決
 void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, int targetX, int targetY)
 {
-    int attackerX = attacker.gridX;
-    int attackerY = attacker.gridY;
+    const int attackerX = attacker.gridX;
+    const int attackerY = attacker.gridY;
 
     if (IsPlayerShielded(defender.owner))
     {
@@ -577,8 +636,9 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
 
     if (attacker.type == PieceType::King)
     {
-        int defFace = defender.diceInstance ? GetFaceFromRotation(defender.targetRot) : 1;
-        if (defFace == 1)
+        const int defFace =
+            defender.diceInstance ? GetFaceFromRotation(defender.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
+        if (defFace == DiceBattleConstants::DEFAULT_DICE_FACE)
         {
             RemovePieceAt(attackerX, attackerY);
         }
@@ -593,8 +653,9 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
 
     if (defender.type == PieceType::King)
     {
-        int atkFace = attacker.diceInstance ? GetFaceFromRotation(attacker.targetRot) : 1;
-        if (atkFace == 1)
+        const int atkFace =
+            attacker.diceInstance ? GetFaceFromRotation(attacker.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
+        if (atkFace == DiceBattleConstants::DEFAULT_DICE_FACE)
         {
             RemovePieceAt(targetX, targetY);
             attacker.gridX = targetX;
@@ -607,8 +668,10 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
         return;
     }
 
-    int atkFace = attacker.diceInstance ? GetFaceFromRotation(attacker.targetRot) : 1;
-    int defFace = defender.diceInstance ? GetFaceFromRotation(defender.targetRot) : 1;
+    const int atkFace =
+        attacker.diceInstance ? GetFaceFromRotation(attacker.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
+    const int defFace =
+        defender.diceInstance ? GetFaceFromRotation(defender.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
 
     if (atkFace >= defFace)
     {
@@ -626,7 +689,9 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
 void DiceBattleGame::CheckGameEndConditions()
 {
     if (m_isGameOver)
+    {
         return;
+    }
 
     bool p1KingAlive = false;
     bool p2KingAlive = false;
@@ -637,21 +702,31 @@ void DiceBattleGame::CheckGameEndConditions()
     for (const auto& piece : m_pieces)
     {
         if (!piece.isActive)
+        {
             continue;
+        }
 
         if (piece.owner == PlayerType::Player1)
         {
             if (piece.type == PieceType::King)
+            {
                 p1KingAlive = true;
+            }
             else
+            {
                 p1NonKingCount++;
+            }
         }
         else if (piece.owner == PlayerType::Player2)
         {
             if (piece.type == PieceType::King)
+            {
                 p2KingAlive = true;
+            }
             else
+            {
                 p2NonKingCount++;
+            }
         }
     }
 
@@ -690,20 +765,9 @@ void DiceBattleGame::RemovePieceAt(int x, int y)
 
             if (m_onPieceDefeated)
             {
-                std::string modelPath;
-                if (piece.owner == PlayerType::Player1)
-                {
-                    modelPath = (piece.type == PieceType::King) ? "Resources/Models/KDice.cmo"
-                                                                : "Resources/Models/BlueDice.cmo";
-                }
-                else
-                {
-                    modelPath = (piece.type == PieceType::King) ? "Resources/Models/EKDice.cmo"
-                                                                : "Resources/Models/RedDice.cmo";
-                }
-
-                Vector3 attackerPos = GridToWorldPosition(m_cursorX, m_cursorY);
-                Vector3 victimPos = GridToWorldPosition(x, y);
+                const std::string modelPath = GetPieceModelPath(piece.owner, piece.type);
+                const DirectX::SimpleMath::Vector3 attackerPos = GridToWorldPosition(m_cursorX, m_cursorY);
+                const DirectX::SimpleMath::Vector3 victimPos = GridToWorldPosition(x, y);
 
                 m_onPieceDefeated(attackerPos, victimPos, modelPath);
             }
@@ -716,7 +780,7 @@ void DiceBattleGame::RemovePieceAt(int x, int y)
 void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, int topValue)
 {
     (void)topValue;
-    BoardPiece piece;
+    BoardPiece piece = {};
     piece.owner = owner;
     piece.type = type;
     piece.gridX = x;
@@ -728,26 +792,17 @@ void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, 
 
     piece.diceInstance = std::make_shared<Dice>();
 
-    std::string modelPath;
-    if (owner == PlayerType::Player1)
-    {
-        modelPath = (type == PieceType::King) ? "Resources/Models/KDice.cmo" : "Resources/Models/BlueDice.cmo";
-    }
-    else
-    {
-        modelPath = (type == PieceType::King) ? "Resources/Models/EKDice.cmo" : "Resources/Models/RedDice.cmo";
-    }
-
+    const std::string modelPath = GetPieceModelPath(owner, type);
     piece.diceInstance->Initialize(m_device, m_context, modelPath);
     piece.diceInstance->SetOnPlaySoundCallback([](float volume)
                                                { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); });
 
-    Vector3 initialPos = GridToWorldPosition(x, y);
+    const DirectX::SimpleMath::Vector3 initialPos = GridToWorldPosition(x, y);
     piece.diceInstance->SetPosition(initialPos);
 
-    piece.startRot = Quaternion::Identity;
-    piece.targetRot = Quaternion::Identity;
-    piece.diceInstance->SetRotation(Quaternion::Identity);
+    piece.startRot = DirectX::SimpleMath::Quaternion::Identity;
+    piece.targetRot = DirectX::SimpleMath::Quaternion::Identity;
+    piece.diceInstance->SetRotation(DirectX::SimpleMath::Quaternion::Identity);
 
     piece.startPos = initialPos;
     piece.targetPos = initialPos;
@@ -774,7 +829,9 @@ bool DiceBattleGame::HasDeadPiece(PlayerType player) const
 bool DiceBattleGame::RevivePieceAt(PlayerType player, int targetX, int targetY)
 {
     if (GetPieceAt(targetX, targetY) != nullptr)
+    {
         return false;
+    }
 
     for (auto& piece : m_pieces)
     {
@@ -784,7 +841,7 @@ bool DiceBattleGame::RevivePieceAt(PlayerType player, int targetX, int targetY)
             piece.gridX = targetX;
             piece.gridY = targetY;
 
-            Vector3 pos = GridToWorldPosition(targetX, targetY);
+            const DirectX::SimpleMath::Vector3 pos = GridToWorldPosition(targetX, targetY);
             piece.startPos = pos;
             piece.targetPos = pos;
             piece.rotProgress = 1.0f;

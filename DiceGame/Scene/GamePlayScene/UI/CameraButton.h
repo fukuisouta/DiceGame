@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: CameraButton.h
+// 作成者: 福井爽太
+// 概要: カメラ切替UIボタンのテクスチャ管理・配置矩形計算・ホバー判定・描画を行うクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -40,8 +45,8 @@ public:
     void Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight, bool isDiceViewerOpen);
 
     // 描画処理を行う関数
-    // 引数 context: デバイスコンテキスト, primitiveBatch: 描画バッチ, effect: ベーシックエフェクト, inputLayout:
-    // 入力レイアウト
+    // 引数 context: デバイスコンテキスト, primitiveBatch: 描画バッチ, effect: ベーシックエフェクト,
+    //      inputLayout: 入力レイアウト
     void Render(ID3D11DeviceContext* context, DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* primitiveBatch,
                 DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout);
 
@@ -60,8 +65,16 @@ public:
     }
 
 private:
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_texture; // ボタンテクスチャ参照
-    RECT m_rect = {0, 0, 0, 0};                                 // ボタン判定領域
-    bool m_isHovered = false;                                   // ホバー状態フラグ
-    bool m_isCustomRectSet = false;                             // カスタム矩形設定済みフラグ
+    // カスタム矩形が未設定の場合にデフォルトのボタン矩形領域を設定するヘルパー関数
+    void EnsureDefaultRect();
+
+    // 指定したスクリーン座標・サイズでテクスチャ付き2D矩形を描画するヘルパー関数
+    static void DrawTexturedQuad(DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* primitiveBatch, float x,
+                                 float y, float width, float height);
+
+private:
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_texture = nullptr; // ボタンテクスチャ参照
+    RECT m_rect = {0, 0, 0, 0};                                           // ボタン判定領域
+    bool m_isHovered = false;                                             // ホバー状態フラグ
+    bool m_isCustomRectSet = false;                                       // カスタム矩形設定済みフラグ
 };

@@ -1,9 +1,14 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: ServerGameLogic.h
+// 作成者: 福井爽太
+// 概要: サーバー権限でゲームの進行・盤面・コマ移動および勝敗判定を行うクラス
+//--------------------------------------------------------------------------------------
 #pragma once
 
 #include "GameConfig.h"
 #include <vector>
 #include <cstdint>
+#include <cstddef>
 #include <random>
 
 // サーバー上で管理するプレイヤー種別列挙型
@@ -55,15 +60,24 @@ public:
     const std::vector<ServerBoardPiece>& GetPieces() const { return m_pieces; }
 
 private:
+    // 指定座標に生存しているコマのインデックスを検索するヘルパー関数（未発見時は -1）
+    int FindActivePieceIndex(int gx, int gy) const;
+
+    // 移動先座標が盤面内かつマンハッタン距離1であるかを検証するヘルパー関数
+    bool IsValidMoveTarget(int fromX, int fromY, int toX, int toY) const;
+
+    // 攻撃側と防御側のバトル勝敗と座標更新を行うヘルパー関数
     void ResolveBattle(size_t attackerIdx, size_t defenderIdx);
+
+    // 手番を相手プレイヤーへ切り替えるヘルパー関数
     void SwitchTurn();
 
 private:
-    BoardConfig m_config;
-    std::vector<ServerBoardPiece> m_pieces;
-    ServerPlayerType m_currentTurn = ServerPlayerType::Player1;
-    int m_remainingSteps = 0;
-    bool m_isGameOver = false;
-    ServerPlayerType m_winner = ServerPlayerType::None;
-    std::mt19937 m_rng{ std::random_device{}() };
+    BoardConfig m_config = {};                                     // 盤面・ダイスルール設定
+    std::vector<ServerBoardPiece> m_pieces = {};                   // 盤面上の全コマ配列
+    ServerPlayerType m_currentTurn = ServerPlayerType::Player1;    // 現在の手番プレイヤー
+    int m_remainingSteps = 0;                                      // 残り移動歩数
+    bool m_isGameOver = false;                                     // 対局終了フラグ
+    ServerPlayerType m_winner = ServerPlayerType::None;            // 勝者プレイヤー
+    std::mt19937 m_rng{ std::random_device{}() };                    // サーバー側乱数生成器
 };

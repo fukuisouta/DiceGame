@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: TitleScene.h
+// 作成者: 福井爽太
+// 概要: タイトル画面シーン（シングル・マルチ・終了ボタンおよび背景演出の制御）クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <wrl/client.h>
 #include <Effects.h>
@@ -51,6 +56,9 @@ public:
     void Render(GameContext& gameContext) override;
 
 private:
+    // JSONファイルからタイトル画面の配置オブジェクト情報を読み込むヘルパー関数
+    void LoadSceneObjects(ID3D11Device* device);
+
     // テクスチャのロードおよびキャッシュ管理を行うヘルパー関数
     // 引数 device: Direct3D11デバイス, texName: テクスチャファイル名
     // 戻り値: シェーダーリソースビューのComPtr
@@ -60,19 +68,37 @@ private:
     // 引数 context: デバイスコンテキスト, world: ワールド行列
     void DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const DirectX::SimpleMath::Matrix& world);
 
+    // 各UIボタンの投影矩形およびマウスホバー状態を更新するヘルパー関数
+    void UpdateButtonStates(const DirectX::Mouse::State& mouseState, const DirectX::SimpleMath::Matrix& view,
+                            const DirectX::SimpleMath::Matrix& projection, float screenWidth, float screenHeight);
+
+    // マウス左クリック時のパーティクル発生および各ボタン遷移を処理するヘルパー関数
+    void HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
+                          const DirectX::Mouse::State& mouseState);
+
+    // 3D背景モデルおよびスカイボックスを描画するヘルパー関数
+    void Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
+                         const DirectX::SimpleMath::Vector3& cameraPos, const DirectX::SimpleMath::Matrix& view,
+                         const DirectX::SimpleMath::Matrix& proj) const;
+
+    // 2D UIボタンの板ポリゴンを描画するヘルパー関数
+    void Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
+                           const DirectX::SimpleMath::Matrix& orthoView, const DirectX::SimpleMath::Matrix& orthoProj);
+
 private:
-    std::unique_ptr<DirectX::EffectFactory> m_fxFactory;     // エフェクトファクトリ
-    std::unique_ptr<DirectX::BasicEffect> m_effect;          // ベーシックエフェクト
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout; // 入力レイアウト
+    std::unique_ptr<DirectX::EffectFactory> m_fxFactory = nullptr;     // エフェクトファクトリ
+    std::unique_ptr<DirectX::BasicEffect> m_effect = nullptr;          // ベーシックエフェクト
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout = nullptr; // 入力レイアウト
 
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionNormalTexture>>
-        m_primitiveBatch; // 2Dポリゴン描画バッチ
+    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionNormalTexture>> m_primitiveBatch =
+        nullptr; // 2Dポリゴン描画バッチ
 
-    std::vector<PlacedObject> m_placedObjects; // 配置オブジェクトリスト
-    std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>>
-        m_textureCache; // テクスチャキャッシュマップ
+    std::vector<PlacedObject> m_placedObjects = {}; // 配置オブジェクトリスト
+    std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_textureCache =
+        {}; // テクスチャキャッシュマップ
 
-    DirectX::Keyboard::KeyboardStateTracker m_keyboardTracker; // キーボードトラッカー
+    DirectX::Keyboard::KeyboardStateTracker m_keyboardTracker = {}; // キーボードトラッカー
+    DirectX::Mouse::ButtonStateTracker m_mouseTracker = {};         // マウストラッカー
 
     RECT m_soloBtnRect = {0, 0, 0, 0};  // ソロボタン領域
     RECT m_multiBtnRect = {0, 0, 0, 0}; // マルチボタン領域
@@ -84,6 +110,6 @@ private:
 
     bool m_showMultiLobby = false; // マルチロビー表示フラグ
 
-    NetworkLobbyUI m_networkUI;        // ネットワーク接続ロビーUI
-    ParticleManager m_particleManager; // パーティクルマネージャー
+    NetworkLobbyUI m_networkUI = {};        // ネットワーク接続ロビーUI
+    ParticleManager m_particleManager = {}; // パーティクルマネージャー
 };

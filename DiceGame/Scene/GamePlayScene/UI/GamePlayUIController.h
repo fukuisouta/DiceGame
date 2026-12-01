@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: GamePlayUIController.h
+// 作成者: 福井爽太
+// 概要: ゲームプレイ中のUIボタン描画・ホバー判定・JSONレイアウト管理およびデバッグ配置調整クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <memory>
 #include <array>
@@ -17,6 +22,10 @@
 #include "../System/DiceBattleGame.h"
 #include "Framework/ObjectData.h"
 #include "CameraButton.h"
+
+class GameLogManager;
+class CameraManager;
+class ParticleManager;
 
 namespace Imase
 {
@@ -58,6 +67,8 @@ namespace UIConstants
     constexpr float ARROW_DEFAULT_REL_Y = 1.0f;
     constexpr float ARROW_BUTTON_SIZE = 85.0f;
     constexpr float ARROW_SPACING = 15.0f;
+
+    constexpr int JSON_INDENT_SPACES = 4; // JSON保存時インデント幅
 }
 
 // UIボタンの位置・サイズ設定用構造体
@@ -88,6 +99,7 @@ public:
     GamePlayUIController() = default;
     ~GamePlayUIController() = default;
 
+    // 描画バッチ・テクスチャ・JSONレイアウトの初期化を行う関数
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
     void SetCameraBtnFromPlacedObject(const PlacedObject& obj, float orthoWidth, float orthoHeight, float screenWidth,
@@ -119,9 +131,10 @@ public:
         m_rollLayout = {relX, relY, width, height, marginX, marginY};
     }
 
+    // 現在のUIボタンレイアウト設定をJSONファイルへ保存する関数
     bool SaveLayoutToJson(const std::string& filePath = "Resources/Data/ui_layout.json") const
     {
-        nlohmann::json j;
+        nlohmann::json j = {};
         j["DiceCheck"] = {{"relX", m_diceCheckLayout.relX},       {"relY", m_diceCheckLayout.relY},
                           {"width", m_diceCheckLayout.width},     {"height", m_diceCheckLayout.height},
                           {"marginX", m_diceCheckLayout.marginX}, {"marginY", m_diceCheckLayout.marginY}};
@@ -136,39 +149,44 @@ public:
 
         std::ofstream file(filePath);
         if (!file.is_open())
+        {
             return false;
-        file << j.dump(4);
+        }
+        file << j.dump(UIConstants::JSON_INDENT_SPACES);
         return true;
     }
 
+    // JSONファイルからUIボタンレイアウト設定を読み込む関数
     bool LoadLayoutFromJson(const std::string& filePath = "Resources/Data/ui_layout.json")
     {
         std::ifstream file(filePath);
         if (!file.is_open())
+        {
             return false;
+        }
 
         try
         {
-            nlohmann::json j;
+            nlohmann::json j = {};
             file >> j;
             if (j.contains("DiceCheck"))
             {
-                auto& d = j["DiceCheck"];
+                const auto& d = j["DiceCheck"];
                 m_diceCheckLayout = {d["relX"], d["relY"], d["width"], d["height"], d["marginX"], d["marginY"]};
             }
             if (j.contains("Camera"))
             {
-                auto& c = j["Camera"];
+                const auto& c = j["Camera"];
                 m_cameraLayout = {c["relX"], c["relY"], c["width"], c["height"], c["marginX"], c["marginY"]};
             }
             if (j.contains("Log"))
             {
-                auto& l = j["Log"];
+                const auto& l = j["Log"];
                 m_logLayout = {l["relX"], l["relY"], l["width"], l["height"], l["marginX"], l["marginY"]};
             }
             if (j.contains("RollDice"))
             {
-                auto& r = j["RollDice"];
+                const auto& r = j["RollDice"];
                 m_rollLayout = {r["relX"], r["relY"], r["width"], r["height"], r["marginX"], r["marginY"]};
             }
             return true;
@@ -179,21 +197,29 @@ public:
         }
     }
 
+    // F1/F5キー・矢印キーによるリアルタイムUI配置調整を更新する関数
     void UpdateDebugAdjustment(const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
                                const DirectX::Keyboard::State& kbState);
 
+    // 各HUDボタンのスクリーン矩形およびマウスホバー状態を更新する関数
     void Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight, bool isClient,
                 PlayerType currentTurn, PlayerType myPlayerType, bool isWaitingForRoll, int remainingSteps,
                 bool isAnyPieceMoving, bool isDiceViewerOpen, bool isGameOver, bool isLogButtonHovered, bool isSelected,
                 RECT& outLogButtonRect);
 
+    // 共通HUDボタン（ログ開閉・カメラ切替）のクリック処理をまとめて実行する関数
+    void HandleGlobalButtons(const DirectX::Mouse::State& mouseState,
+                             const DirectX::Mouse::ButtonStateTracker& mouseTracker, GameLogManager& logManager,
+                             CameraManager& cameraManager, ParticleManager& particleManager);
+
+    // 全HUDボタンおよびデバッグ選択枠の2D描画を行う関数
     void Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states, ID3D11Device* device,
                 float screenWidth, float screenHeight, PlayerType currentTurn, PlayerType myPlayerType,
                 bool isWaitingForRoll, int remainingSteps, bool isDiceViewerOpen, bool isGameOver, bool isDraw,
                 PlayerType winnerPlayer, const std::wstring& turnNoticeText, float turnNoticeTimer,
                 bool isLogButtonHovered, const RECT& logRect);
 
-    // ターン通知バナーのオーバーレイ描画
+    // ターン通知バナーのオーバーレイ描画を行う関数
     void RenderTurnNotice(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                           Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight,
                           const std::wstring& noticeText);
@@ -275,6 +301,30 @@ public:
     }
 
 private:
+    // 2D描画用バッチ・エフェクト・入力レイアウトを初期化するヘルパー関数
+    void InitializeRenderResources(ID3D11Device* device, ID3D11DeviceContext* context);
+
+    // 各UIボタンおよび矢印ボタンのテクスチャを読み込むヘルパー関数
+    void LoadButtonTextures(ID3D11Device* device);
+
+    // 読み込んだテクスチャの元アスペクト比に合わせてボタン高さを補正するヘルパー関数
+    static void FitLayoutAspectRatio(ID3D11ShaderResourceView* srv, UIButtonLayout& layout);
+
+    // ビューワー表示中のリセット・閉じるボタン矩形とホバー状態を更新するヘルパー関数
+    void UpdateViewerButtonStates(const DirectX::Mouse::State& mouseState, float screenWidth);
+
+    // テクスチャ付きUIボタンを1枚描画するヘルパー関数
+    void DrawTextureButton(ID3D11DeviceContext* context, ID3D11ShaderResourceView* tex, const RECT& rect,
+                           bool isHovered, float hoverScale);
+
+    // 移動用方向矢印ボタン1つ分の矩形計算および描画を行うヘルパー関数
+    void DrawArrowButton(ID3D11DeviceContext* context, ID3D11ShaderResourceView* tex, bool isHovered, float baseW,
+                         float baseH, float cx, float cy, RECT& outRect);
+
+    // デバッグ調整選択中のUIボタン外枠ハイライトを描画するヘルパー関数
+    void DrawDebugHighlight(ID3D11DeviceContext* context, const RECT& rect);
+
+private:
     UIButtonLayout m_diceCheckLayout = {
         UIConstants::DEFAULT_DICE_CHECK_REL_X,    UIConstants::DEFAULT_DICE_CHECK_REL_Y,
         UIConstants::DEFAULT_DICE_CHECK_WIDTH,    UIConstants::DEFAULT_DICE_CHECK_HEIGHT,
@@ -296,15 +346,15 @@ private:
     float m_arrowButtonSize = UIConstants::ARROW_BUTTON_SIZE;
     float m_arrowSpacing = UIConstants::ARROW_SPACING;
 
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_rollDiceButtonTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_diceCheckButtonTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_logButtonTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowUpTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowDownTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowLeftTexture;
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowRightTexture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_rollDiceButtonTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_diceCheckButtonTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_logButtonTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowUpTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowDownTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowLeftTexture = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_arrowRightTexture = nullptr;
 
-    CameraButton m_cameraButton;
+    CameraButton m_cameraButton = {};
 
     RECT m_rollButtonRect = {0, 0, 0, 0};
     RECT m_btnDiceCheckRect = {0, 0, 0, 0};
@@ -326,10 +376,10 @@ private:
     bool m_isLeftHovered = false;
     bool m_isRightHovered = false;
 
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>> m_primitiveBatch;
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch;
-    std::unique_ptr<DirectX::BasicEffect> m_effect;
-    std::unique_ptr<DirectX::BasicEffect> m_colorEffect;
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_textureInputLayout;
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_colorInputLayout;
+    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>> m_primitiveBatch = nullptr;
+    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch = nullptr;
+    std::unique_ptr<DirectX::BasicEffect> m_effect = nullptr;
+    std::unique_ptr<DirectX::BasicEffect> m_colorEffect = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_textureInputLayout = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_colorInputLayout = nullptr;
 };

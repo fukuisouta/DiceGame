@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: Dice.h
+// 作成者: 福井爽太
+// 概要: ダイス単体の物理挙動（移動・回転）、トランスフォーム管理、モデル描画を行う基本クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <d3d11.h>
 #include <SimpleMath.h>
@@ -23,6 +28,7 @@ namespace DiceConstants
     constexpr float ROLL_IMPULSE_SCALE = 2.5f;                        // 投擲インパルスの水平倍率
     constexpr float ROLL_UPWARD_IMPULSE = 5.0f;                       // 投擲時に加える初速の上昇量
 
+    constexpr float DEFAULT_SE_VOLUME = 1.0f;            // デフォルトの効果音音量
     constexpr float MIN_BOUNCE_SE_SPEED = 1.0f;          // バウンド音を再生する最小落下速度
     constexpr float BOUNCE_SE_VOLUME = 0.6f;             // バウンド時の効果音音量
     constexpr float BOUNCE_STOP_THRESHOLD = 0.2f;        // バウンド処理を完全停止させる速度閾値
@@ -55,6 +61,15 @@ public:
     void SetOnPlaySoundCallback(SoundCallback callback)
     {
         m_onPlaySound = std::move(callback);
+    }
+
+    // 登録済みの効果音コールバックを安全に呼び出すヘルパー
+    void NotifyPlaySound(float volume = DiceConstants::DEFAULT_SE_VOLUME) const
+    {
+        if (m_onPlaySound)
+        {
+            m_onPlaySound(volume);
+        }
     }
 
     // --- トランスフォーム (Position / Rotation / Scale) ---
@@ -102,14 +117,38 @@ public:
                DirectX::SimpleMath::Matrix::CreateTranslation(m_position);
     }
 
-    // --- ロール・物理運動 ---
+    // --- 物理パラメータアクセサ ---
 
-    void Roll(const DirectX::SimpleMath::Vector3& initialImpulse);
+    void SetVelocity(const DirectX::SimpleMath::Vector3& velocity)
+    {
+        m_velocity = velocity;
+    }
+    DirectX::SimpleMath::Vector3 GetVelocity() const
+    {
+        return m_velocity;
+    }
 
+    void SetAngularVelocity(const DirectX::SimpleMath::Vector3& angularVelocity)
+    {
+        m_angularVelocity = angularVelocity;
+    }
+    DirectX::SimpleMath::Vector3 GetAngularVelocity() const
+    {
+        return m_angularVelocity;
+    }
+
+    void SetSettled(bool isSettled)
+    {
+        m_isSettled = isSettled;
+    }
     bool IsSettled() const
     {
         return m_isSettled;
     }
+
+    // --- ロール・物理運動 ---
+
+    void Roll(const DirectX::SimpleMath::Vector3& initialImpulse);
 
     // --- マテリアル演出 (Emissive) ---
 
@@ -137,20 +176,20 @@ public:
     // 指定された回転姿勢クォータニオンにおける上面の出目（1～6）を計算
     int GetTopFaceFromRotation(const DirectX::SimpleMath::Quaternion& rot) const;
 
-protected:
     // 指定姿勢で最も真上(+Y)に近いローカル軸インデックス (0:+Y, 1:-Y, 2:+Z, 3:-Z, 4:+X, 5:-X) を返す共通ヘルパー
     static int GetTopFaceAxisIndex(const DirectX::SimpleMath::Quaternion& rot);
 
-    // 登録済みの効果音コールバックを安全に呼び出すヘルパー
-    void NotifyPlaySound(float volume = 1.0f) const
-    {
-        if (m_onPlaySound)
-        {
-            m_onPlaySound(volume);
-        }
-    }
+private:
+    // 重力移動および床面バウンド・摩擦減衰を計算する
+    void UpdateBouncePhysics(float dt);
 
-protected:
+    // 角速度に応じた姿勢クォータニオンの回転更新を行う
+    void UpdateRotation(float dt);
+
+    // 着地・停止条件を満たしたか判定し、静止状態へ確定させる
+    void CheckAndSettle();
+
+private:
     DirectX::SimpleMath::Vector3 m_position = DirectX::SimpleMath::Vector3::Zero;
     DirectX::SimpleMath::Quaternion m_rotation = DirectX::SimpleMath::Quaternion::Identity;
     DirectX::SimpleMath::Vector3 m_scale = DirectX::SimpleMath::Vector3(1.0f, 1.0f, 1.0f);
@@ -162,7 +201,6 @@ protected:
     bool m_isSettled = false;
     DirectX::SimpleMath::Vector3 m_emissiveColor = DirectX::SimpleMath::Vector3::Zero;
 
-private:
-    std::unique_ptr<DirectX::Model> m_model;
-    SoundCallback m_onPlaySound;
+    std::unique_ptr<DirectX::Model> m_model = nullptr;
+    SoundCallback m_onPlaySound = nullptr;
 };

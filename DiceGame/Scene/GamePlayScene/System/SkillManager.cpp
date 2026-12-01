@@ -1,15 +1,22 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: SkillManager.cpp
+// 作成者: 福井爽太
+// 概要: スキルカードのテクスチャ管理・手札配布・プレイヤー/通信相手/CPUのスキル発動制御クラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "SkillManager.h"
 #include "../Base/GamePlaySceneBase.h"
 #include <WICTextureLoader.h>
 #include <algorithm>
 #include <random>
 
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
-
 namespace SkillStyleConstants
 {
+    constexpr const wchar_t* TEX_PATH_REROLL = L"Resources/Textures/再振.png";
+    constexpr const wchar_t* TEX_PATH_SHIELD = L"Resources/Textures/守護.png";
+    constexpr const wchar_t* TEX_PATH_REVIVE = L"Resources/Textures/蘇生.png";
+    constexpr const wchar_t* TEX_PATH_DOUBLE = L"Resources/Textures/倍化.png";
+
     constexpr float AI_SKILL_THINK_INTERVAL = 0.6f;
     constexpr float NOTICE_DURATION_SKILL = 1.5f;
     constexpr int AI_REROLL_STEP_THRESHOLD = 2;
@@ -20,53 +27,37 @@ namespace SkillStyleConstants
 // テクスチャ読み込みと初期手札の生成
 void SkillManager::Initialize(ID3D11Device* device)
 {
-    CreateWICTextureFromFile(device, L"Resources/Textures/再振.png", nullptr,
-                             m_cardTextures[SkillType::ReRoll].ReleaseAndGetAddressOf());
-    CreateWICTextureFromFile(device, L"Resources/Textures/守護.png", nullptr,
-                             m_cardTextures[SkillType::Shield].ReleaseAndGetAddressOf());
-    CreateWICTextureFromFile(device, L"Resources/Textures/蘇生.png", nullptr,
-                             m_cardTextures[SkillType::Revive].ReleaseAndGetAddressOf());
-    CreateWICTextureFromFile(device, L"Resources/Textures/倍化.png", nullptr,
-                             m_cardTextures[SkillType::DoubleRoll].ReleaseAndGetAddressOf());
+    DirectX::CreateWICTextureFromFile(device, SkillStyleConstants::TEX_PATH_REROLL, nullptr,
+                                      m_cardTextures[SkillType::ReRoll].ReleaseAndGetAddressOf());
+    DirectX::CreateWICTextureFromFile(device, SkillStyleConstants::TEX_PATH_SHIELD, nullptr,
+                                      m_cardTextures[SkillType::Shield].ReleaseAndGetAddressOf());
+    DirectX::CreateWICTextureFromFile(device, SkillStyleConstants::TEX_PATH_REVIVE, nullptr,
+                                      m_cardTextures[SkillType::Revive].ReleaseAndGetAddressOf());
+    DirectX::CreateWICTextureFromFile(device, SkillStyleConstants::TEX_PATH_DOUBLE, nullptr,
+                                      m_cardTextures[SkillType::DoubleRoll].ReleaseAndGetAddressOf());
 
     InitializeHandCards();
+}
+
+std::vector<SkillCard> SkillManager::CreateMasterSkillDeck()
+{
+    const DirectX::SimpleMath::Vector4 defaultColor(1.0f, 1.0f, 1.0f, 1.0f);
+    const RECT emptyRect = {0, 0, 0, 0};
+
+    return {{SkillType::ReRoll, L"リロール", L"出目が気に入らない時にサイコロをもう一度振り直せる", emptyRect, false,
+             false, defaultColor, m_cardTextures[SkillType::ReRoll]},
+            {SkillType::Shield, L"シールド", L"このターン中、自分の駒が相手に取られなくなる", emptyRect, false, false,
+             defaultColor, m_cardTextures[SkillType::Shield]},
+            {SkillType::Revive, L"復活", L"相手に倒された自分の駒を1体選んで陣地に復活させる", emptyRect, false, false,
+             defaultColor, m_cardTextures[SkillType::Revive]},
+            {SkillType::DoubleRoll, L"倍化", L"このターンの移動できるマス数が2倍になる", emptyRect, false, false,
+             defaultColor, m_cardTextures[SkillType::DoubleRoll]}};
 }
 
 // カードデッキのシャッフルと手札へのランダム割り当て（全4種から手札作成）
 void SkillManager::InitializeHandCards()
 {
-    std::vector<SkillCard> masterList = {{SkillType::ReRoll,
-                                          L"リロール",
-                                          L"出目が気に入らない時にサイコロをもう一度振り直せる",
-                                          {0, 0, 0, 0},
-                                          false,
-                                          false,
-                                          Vector4(1.0f, 1.0f, 1.0f, 1.0f),
-                                          m_cardTextures[SkillType::ReRoll]},
-                                         {SkillType::Shield,
-                                          L"シールド",
-                                          L"このターン中、自分の駒が相手に取られなくなる",
-                                          {0, 0, 0, 0},
-                                          false,
-                                          false,
-                                          Vector4(1.0f, 1.0f, 1.0f, 1.0f),
-                                          m_cardTextures[SkillType::Shield]},
-                                         {SkillType::Revive,
-                                          L"復活",
-                                          L"相手に倒された自分の駒を1体選んで陣地に復活させる",
-                                          {0, 0, 0, 0},
-                                          false,
-                                          false,
-                                          Vector4(1.0f, 1.0f, 1.0f, 1.0f),
-                                          m_cardTextures[SkillType::Revive]},
-                                         {SkillType::DoubleRoll,
-                                          L"倍化",
-                                          L"このターンの移動できるマス数が2倍になる",
-                                          {0, 0, 0, 0},
-                                          false,
-                                          false,
-                                          Vector4(1.0f, 1.0f, 1.0f, 1.0f),
-                                          m_cardTextures[SkillType::DoubleRoll]}};
+    std::vector<SkillCard> masterList = CreateMasterSkillDeck();
 
     static std::mt19937 rng(std::random_device{}());
 
@@ -196,89 +187,93 @@ bool SkillManager::ExecuteReviveSkill(int targetX, int targetY, GamePlaySceneBas
     return false;
 }
 
+bool SkillManager::TryAIRevive(GamePlaySceneBase* scene, DiceBattleGame& gameLogic) const
+{
+    if (!gameLogic.HasDeadPiece(PlayerType::Player2))
+    {
+        return false;
+    }
+
+    for (int y = 0; y <= SkillStyleConstants::AI_REVIVE_SEARCH_MAX_Y; ++y)
+    {
+        for (int x = 0; x < DiceBattleGame::BOARD_WIDTH; ++x)
+        {
+            if (gameLogic.RevivePieceAt(PlayerType::Player2, x, y))
+            {
+                scene->TriggerTurnNotice(L"CPUがスキル「蘇生」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
+                scene->AddLog(L"CPUがスキル「蘇生」を発動し、駒を復帰させました");
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+bool SkillManager::TryActivateAISkillCard(const SkillCard& card, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
+                                          bool hasMovedThisTurn)
+{
+    switch (card.type)
+    {
+        case SkillType::ReRoll:
+            if (gameLogic.GetRemainingSteps() <= SkillStyleConstants::AI_REROLL_STEP_THRESHOLD && !hasMovedThisTurn)
+            {
+                gameLogic.ResetDiceRollState();
+                gameLogic.StartTurn();
+                scene->TriggerTurnNotice(L"CPUがスキル「再振」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
+                scene->AddLog(L"CPUがスキル「再振」を発動しました");
+                return true;
+            }
+            return false;
+
+        case SkillType::Shield:
+            gameLogic.SetPlayerShield(PlayerType::Player2, true);
+            scene->TriggerTurnNotice(L"CPUがスキル「守護」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
+            scene->AddLog(L"CPUがスキル「守護」を発動しました");
+            return true;
+
+        case SkillType::Revive:
+            return TryAIRevive(scene, gameLogic);
+
+        case SkillType::DoubleRoll:
+            if (gameLogic.GetRemainingSteps() > 0)
+            {
+                m_isDoubleRollActive = true;
+                gameLogic.SetRemainingSteps(gameLogic.GetRemainingSteps() *
+                                            SkillStyleConstants::DOUBLE_ROLL_MULTIPLIER);
+                scene->TriggerTurnNotice(L"CPUがスキル「倍化」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
+                scene->AddLog(L"CPUがスキル「倍化」を発動しました");
+                return true;
+            }
+            return false;
+    }
+
+    return false;
+}
+
 // CPU（2P）のスキル自動使用思考ロジック
 void SkillManager::ProcessAISkillLogic(float dt, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
                                        bool hasMovedThisTurn)
 {
     if (gameLogic.IsAnyPieceMoving())
+    {
         return;
+    }
 
     m_aiSkillTimer += dt;
     if (m_aiSkillTimer < SkillStyleConstants::AI_SKILL_THINK_INTERVAL)
+    {
         return;
+    }
 
     for (auto& card : m_aiHandCards)
     {
         if (card.isUsed)
-            continue;
-
-        bool used = false;
-        switch (card.type)
         {
-            case SkillType::ReRoll:
-            {
-                if (gameLogic.GetRemainingSteps() <= SkillStyleConstants::AI_REROLL_STEP_THRESHOLD && !hasMovedThisTurn)
-                {
-                    gameLogic.ResetDiceRollState();
-                    gameLogic.StartTurn();
-                    used = true;
-                    scene->TriggerTurnNotice(L"CPUがスキル「再振」を使用！",
-                                             SkillStyleConstants::NOTICE_DURATION_SKILL);
-                    scene->AddLog(L"CPUがスキル「再振」を発動しました");
-                }
-                break;
-            }
-
-            case SkillType::Shield:
-            {
-                gameLogic.SetPlayerShield(PlayerType::Player2, true);
-                used = true;
-                scene->TriggerTurnNotice(L"CPUがスキル「守護」を使用！", SkillStyleConstants::NOTICE_DURATION_SKILL);
-                scene->AddLog(L"CPUがスキル「守護」を発動しました");
-                break;
-            }
-
-            case SkillType::Revive:
-            {
-                if (gameLogic.HasDeadPiece(PlayerType::Player2))
-                {
-                    for (int y = 0; y <= SkillStyleConstants::AI_REVIVE_SEARCH_MAX_Y; ++y)
-                    {
-                        for (int x = 0; x < DiceBattleGame::BOARD_WIDTH; ++x)
-                        {
-                            if (gameLogic.RevivePieceAt(PlayerType::Player2, x, y))
-                            {
-                                used = true;
-                                scene->TriggerTurnNotice(L"CPUがスキル「蘇生」を使用！",
-                                                         SkillStyleConstants::NOTICE_DURATION_SKILL);
-                                scene->AddLog(L"CPUがスキル「蘇生」を発動し、駒を復帰させました");
-                                break;
-                            }
-                        }
-                        if (used)
-                            break;
-                    }
-                }
-                break;
-            }
-
-            case SkillType::DoubleRoll:
-            {
-                if (gameLogic.GetRemainingSteps() > 0)
-                {
-                    m_isDoubleRollActive = true;
-                    gameLogic.SetRemainingSteps(gameLogic.GetRemainingSteps() *
-                                                SkillStyleConstants::DOUBLE_ROLL_MULTIPLIER);
-                    used = true;
-                    scene->TriggerTurnNotice(L"CPUがスキル「倍化」を使用！",
-                                             SkillStyleConstants::NOTICE_DURATION_SKILL);
-                    scene->AddLog(L"CPUがスキル「倍化」を発動しました");
-                }
-                break;
-            }
+            continue;
         }
 
-        if (used)
+        if (TryActivateAISkillCard(card, scene, gameLogic, hasMovedThisTurn))
         {
             card.isUsed = true;
             m_aiSkillTimer = 0.0f;

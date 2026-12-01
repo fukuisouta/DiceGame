@@ -1,12 +1,16 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: CameraManager.cpp
+// 作成者: 福井爽太
+// 概要: ゲームプレイ中のカメラ視点切替・スムーズ補間・行列構築・スクリーンレイ変換を行う管理クラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "CameraManager.h"
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
-
-void CameraManager::Initialize(float defaultPitch, float defaultDistance, const Vector3& target)
+void CameraManager::Initialize(float defaultPitch, float defaultDistance, const DirectX::SimpleMath::Vector3& target)
 {
     m_cameraPitch = defaultPitch;
     m_cameraDistance = defaultDistance;
@@ -20,19 +24,26 @@ bool CameraManager::LoadFromJson(const std::string& filePath)
 {
     std::ifstream camFile(filePath);
     if (!camFile.is_open())
+    {
         return false;
+    }
 
     try
     {
-        nlohmann::json j;
+        nlohmann::json j = {};
         camFile >> j;
         if (j.contains("distance"))
+        {
             SetDistance(j["distance"].get<float>());
+        }
         if (j.contains("pitch"))
+        {
             SetPitch(j["pitch"].get<float>());
+        }
         if (j.contains("target"))
         {
-            Vector3 target(j["target"]["x"].get<float>(), j["target"]["y"].get<float>(), j["target"]["z"].get<float>());
+            const DirectX::SimpleMath::Vector3 target(j["target"]["x"].get<float>(), j["target"]["y"].get<float>(),
+                                                      j["target"]["z"].get<float>());
             SetTarget(target);
         }
         return true;
@@ -43,30 +54,29 @@ bool CameraManager::LoadFromJson(const std::string& filePath)
     }
 }
 
-void CameraManager::Update(float dt, const Keyboard::State& kbState, const Keyboard::KeyboardStateTracker& kbTracker,
-                           bool isClient)
+void CameraManager::UpdateDebugControls(float dt, const DirectX::Keyboard::State& kbState)
 {
-    bool isCtrlPressed =
-        kbState.IsKeyDown(Keyboard::Keys::LeftControl) || kbState.IsKeyDown(Keyboard::Keys::RightControl);
-
-    if (isCtrlPressed)
+    const float cameraSpeed = CameraManagerConstants::DEBUG_MOVE_SPEED_DISTANCE * dt;
+    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::I))
     {
-        float cameraSpeed = CameraManagerConstants::DEBUG_MOVE_SPEED_DISTANCE * dt;
-        if (kbState.IsKeyDown(Keyboard::Keys::I))
-            m_cameraDistance -= cameraSpeed;
-        if (kbState.IsKeyDown(Keyboard::Keys::K))
-            m_cameraDistance += cameraSpeed;
-        if (kbState.IsKeyDown(Keyboard::Keys::U))
-            m_cameraPitch += CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
-        if (kbState.IsKeyDown(Keyboard::Keys::J))
-            m_cameraPitch -= CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
+        m_cameraDistance -= cameraSpeed;
     }
-
-    if (kbTracker.IsKeyPressed(Keyboard::Keys::C))
+    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::K))
     {
-        ToggleView();
+        m_cameraDistance += cameraSpeed;
     }
+    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::U))
+    {
+        m_cameraPitch += CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
+    }
+    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::J))
+    {
+        m_cameraPitch -= CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
+    }
+}
 
+void CameraManager::InterpolateAndClampAngles(float dt, bool isCtrlPressed)
+{
     if (!isCtrlPressed)
     {
         m_cameraPitch += (m_targetPitch - m_cameraPitch) * CameraManagerConstants::INTERPOLATION_SPEED * dt;
@@ -76,46 +86,67 @@ void CameraManager::Update(float dt, const Keyboard::State& kbState, const Keybo
     m_cameraDistance =
         std::clamp(m_cameraDistance, CameraManagerConstants::MIN_DISTANCE, CameraManagerConstants::MAX_DISTANCE);
     m_cameraPitch = std::clamp(m_cameraPitch, CameraManagerConstants::MIN_PITCH, CameraManagerConstants::MAX_PITCH);
-
-    float radPitch = XMConvertToRadians(m_cameraPitch);
-
-    if (isClient)
-    {
-        m_cameraEye.y = m_cameraTarget.y + m_cameraDistance * sinf(radPitch);
-        m_cameraEye.z = m_cameraTarget.z + m_cameraDistance * cosf(radPitch);
-        m_cameraEye.x = m_cameraTarget.x;
-    }
-    else
-    {
-        m_cameraEye.y = m_cameraTarget.y + m_cameraDistance * sinf(radPitch);
-        m_cameraEye.z = m_cameraTarget.z - m_cameraDistance * cosf(radPitch);
-        m_cameraEye.x = m_cameraTarget.x;
-    }
 }
 
-Matrix CameraManager::GetViewMatrix() const
+void CameraManager::UpdateCameraEyePosition(bool isClient)
 {
-    return Matrix::CreateLookAt(m_cameraEye, m_cameraTarget, Vector3(0.0f, 1.0f, 0.0f));
+    const float radPitch = DirectX::XMConvertToRadians(m_cameraPitch);
+    const float zSign = isClient ? 1.0f : -1.0f;
+
+    m_cameraEye.x = m_cameraTarget.x;
+    m_cameraEye.y = m_cameraTarget.y + m_cameraDistance * std::sin(radPitch);
+    m_cameraEye.z = m_cameraTarget.z + (zSign * m_cameraDistance * std::cos(radPitch));
 }
 
-Matrix CameraManager::GetProjectionMatrix(float screenWidth, float screenHeight, float fovDeg, float nearPlane,
-                                          float farPlane) const
+void CameraManager::Update(float dt, const DirectX::Keyboard::State& kbState,
+                           const DirectX::Keyboard::KeyboardStateTracker& kbTracker, bool isClient)
 {
-    float aspect = (screenHeight > 0.0f) ? (screenWidth / screenHeight) : 1.0f;
-    return Matrix::CreatePerspectiveFieldOfView(XMConvertToRadians(fovDeg), aspect, nearPlane, farPlane);
+    const bool isCtrlPressed = kbState.IsKeyDown(DirectX::Keyboard::Keys::LeftControl) ||
+                               kbState.IsKeyDown(DirectX::Keyboard::Keys::RightControl);
+
+    if (isCtrlPressed)
+    {
+        UpdateDebugControls(dt, kbState);
+    }
+
+    if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::C))
+    {
+        ToggleView();
+    }
+
+    InterpolateAndClampAngles(dt, isCtrlPressed);
+    UpdateCameraEyePosition(isClient);
+}
+
+DirectX::SimpleMath::Matrix CameraManager::GetViewMatrix() const
+{
+    return DirectX::SimpleMath::Matrix::CreateLookAt(m_cameraEye, m_cameraTarget,
+                                                     DirectX::SimpleMath::Vector3(0.0f, 1.0f, 0.0f));
+}
+
+DirectX::SimpleMath::Matrix CameraManager::GetProjectionMatrix(float screenWidth, float screenHeight, float fovDeg,
+                                                               float nearPlane, float farPlane) const
+{
+    const float aspect =
+        (screenHeight > 0.0f) ? (screenWidth / screenHeight) : CameraManagerConstants::DEFAULT_ASPECT_RATIO;
+    return DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(DirectX::XMConvertToRadians(fovDeg), aspect,
+                                                                     nearPlane, farPlane);
 }
 
 void CameraManager::ScreenPointToRay(int screenX, int screenY, float screenWidth, float screenHeight,
-                                     Vector3& outOrigin, Vector3& outDir) const
+                                     DirectX::SimpleMath::Vector3& outOrigin,
+                                     DirectX::SimpleMath::Vector3& outDir) const
 {
-    Viewport viewport(0.0f, 0.0f, screenWidth, screenHeight);
-    Matrix view = GetViewMatrix();
-    Matrix proj = GetProjectionMatrix(screenWidth, screenHeight);
+    const DirectX::SimpleMath::Viewport viewport(0.0f, 0.0f, screenWidth, screenHeight);
+    const DirectX::SimpleMath::Matrix view = GetViewMatrix();
+    const DirectX::SimpleMath::Matrix proj = GetProjectionMatrix(screenWidth, screenHeight);
 
-    Vector3 nearPoint = viewport.Unproject(Vector3(static_cast<float>(screenX), static_cast<float>(screenY), 0.0f),
-                                           proj, view, Matrix::Identity);
-    Vector3 farPoint = viewport.Unproject(Vector3(static_cast<float>(screenX), static_cast<float>(screenY), 1.0f), proj,
-                                          view, Matrix::Identity);
+    const DirectX::SimpleMath::Vector3 nearPoint =
+        viewport.Unproject(DirectX::SimpleMath::Vector3(static_cast<float>(screenX), static_cast<float>(screenY), 0.0f),
+                           proj, view, DirectX::SimpleMath::Matrix::Identity);
+    const DirectX::SimpleMath::Vector3 farPoint =
+        viewport.Unproject(DirectX::SimpleMath::Vector3(static_cast<float>(screenX), static_cast<float>(screenY), 1.0f),
+                           proj, view, DirectX::SimpleMath::Matrix::Identity);
 
     outOrigin = nearPoint;
     outDir = farPoint - nearPoint;

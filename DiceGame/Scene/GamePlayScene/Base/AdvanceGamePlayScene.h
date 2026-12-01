@@ -1,39 +1,37 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: AdvanceGamePlayScene.h
+// 作成者: 福井爽太
+// 概要: アドバンスモード（スキルカード要素を追加したゲームモード）のゲームプレイシーンを制御する派生クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include "../Base/GamePlaySceneBase.h"
-#include "SkillManager.h"
+#include "AdvanceModeCoordinator.h"
 
-namespace AdvanceSceneConstants
-{
-    constexpr float THINKING_TEXT_POS_X_OFFSET = 120.0f;
-    constexpr float THINKING_TEXT_POS_Y = 20.0f;
-    constexpr int P1_REVIVE_GRID_Y_MIN = 6;
-    constexpr int P1_REVIVE_GRID_Y_MAX = 7;
-    constexpr int P2_REVIVE_GRID_Y_MIN = 0;
-    constexpr int P2_REVIVE_GRID_Y_MAX = 1;
-    constexpr size_t CLICK_PARTICLE_COUNT = 15;
-}
-
-// アドバンスモード（スキルカード要素を追加したゲームモード）の派生シーン
+// アドバンスモード用ゲームプレイシーンクラス
 class AdvanceGamePlayScene : public GamePlaySceneBase
 {
 public:
     AdvanceGamePlayScene() = default;
     ~AdvanceGamePlayScene() override = default;
 
+protected:
+    // アドバンスモード固有の開始時初期化を行う関数
     void OnModeEnter(GameContext& gameContext) override;
+
+    // アドバンスモード固有のフレーム更新を行う関数
     void OnModeUpdate(float dt, GameContext& gameContext) override;
+
+    // アドバンスモード固有の2D HUD・スキルUI描画を行う関数
     void OnModeRender2D(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
                         GameContext& gameContext) override;
 
+    // 現在スキルターゲット選択中かどうかを返す関数
     bool IsModeSelectingTarget() const override;
+
+    // スキルターゲット選択時のグリッドクリックを処理する関数
     void OnModeGridClicked(int gridX, int gridY, GameContext& gameContext) override;
 
 private:
-    bool IsMyTurn(GameContext& gameContext) const;
-
-private:
-    SkillManager m_skillManager;
-    PlayerType m_myPlayerType = PlayerType::Player1;
-    bool m_isClient = false;
+    AdvanceModeCoordinator m_modeCoordinator = {};
 };

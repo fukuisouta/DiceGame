@@ -1,11 +1,13 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: GameLogManager.cpp
+// 作成者: 福井爽太
+// 概要: 対戦行動ログの蓄積・チャット吹き出し表示およびUIボタン管理クラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "GameLogManager.h"
 #include "ImaseLib/DebugRenderer.h"
 #include <WICTextureLoader.h>
 #include <algorithm>
-
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
 
 // チャット形式ログ描画スタイル定数定義
 namespace ChatLogStyle
@@ -13,8 +15,11 @@ namespace ChatLogStyle
     constexpr const wchar_t* BUTTON_TEXTURE_PATH = L"Resources/Textures/LOG.png";
 
     constexpr size_t MAX_CHARS_PER_LINE = 28; // 吹き出し内1行あたりの最大文字数
+    constexpr float NORMAL_SCALE = 1.0f;      // 通常時ボタン倍率
     constexpr float HOVER_SCALE = 1.05f;      // ボタンホバー時の拡大倍率
+    constexpr float HALF_SCALE = 0.5f;        // 中心位置算出係数
     constexpr float SCROLL_SPEED = 48.0f;     // ホイール1ノッチあたりのスクロール量
+    constexpr wchar_t ASCII_MAX_CODE = 0x007F;
 
     // パネル・領域サイズ
     constexpr float PANEL_MARGIN_X = 40.0f;      // 画面左右の余白
@@ -58,27 +63,27 @@ namespace ChatLogStyle
     constexpr float STATUS_TEXT_OFFSET_Y = 6.0f;
 
     // カラー定義
-    const Vector4 COL_SCREEN_DIM(0.0f, 0.0f, 0.0f, 0.45f);
-    const Vector4 COL_PANEL_BORDER(0.35f, 0.45f, 0.65f, 0.90f);
-    const Vector4 COL_PANEL_BG(0.06f, 0.08f, 0.14f, 0.92f);
-    const Vector4 COL_HEADER_BG(0.12f, 0.16f, 0.28f, 0.98f);
-    const Vector4 COL_STATUS_BG(0.09f, 0.12f, 0.20f, 0.96f);
-    const Vector4 COL_STATUS_DIVIDER(0.35f, 0.45f, 0.65f, 0.65f);
+    const DirectX::SimpleMath::Vector4 COL_SCREEN_DIM(0.0f, 0.0f, 0.0f, 0.45f);
+    const DirectX::SimpleMath::Vector4 COL_PANEL_BORDER(0.35f, 0.45f, 0.65f, 0.90f);
+    const DirectX::SimpleMath::Vector4 COL_PANEL_BG(0.06f, 0.08f, 0.14f, 0.92f);
+    const DirectX::SimpleMath::Vector4 COL_HEADER_BG(0.12f, 0.16f, 0.28f, 0.98f);
+    const DirectX::SimpleMath::Vector4 COL_STATUS_BG(0.09f, 0.12f, 0.20f, 0.96f);
+    const DirectX::SimpleMath::Vector4 COL_STATUS_DIVIDER(0.35f, 0.45f, 0.65f, 0.65f);
 
-    const Vector4 COL_SELF_BORDER(0.30f, 0.65f, 1.00f, 0.95f);
-    const Vector4 COL_SELF_FILL(0.12f, 0.32f, 0.58f, 0.95f);
-    const Vector4 COL_SELF_LABEL(0.55f, 0.85f, 1.00f, 1.00f);
+    const DirectX::SimpleMath::Vector4 COL_SELF_BORDER(0.30f, 0.65f, 1.00f, 0.95f);
+    const DirectX::SimpleMath::Vector4 COL_SELF_FILL(0.12f, 0.32f, 0.58f, 0.95f);
+    const DirectX::SimpleMath::Vector4 COL_SELF_LABEL(0.55f, 0.85f, 1.00f, 1.00f);
 
-    const Vector4 COL_ENEMY_BORDER(1.00f, 0.45f, 0.35f, 0.95f);
-    const Vector4 COL_ENEMY_FILL(0.48f, 0.16f, 0.16f, 0.95f);
-    const Vector4 COL_ENEMY_LABEL(1.00f, 0.65f, 0.55f, 1.00f);
+    const DirectX::SimpleMath::Vector4 COL_ENEMY_BORDER(1.00f, 0.45f, 0.35f, 0.95f);
+    const DirectX::SimpleMath::Vector4 COL_ENEMY_FILL(0.48f, 0.16f, 0.16f, 0.95f);
+    const DirectX::SimpleMath::Vector4 COL_ENEMY_LABEL(1.00f, 0.65f, 0.55f, 1.00f);
 
-    const Vector4 COL_SYS_BORDER(0.85f, 0.72f, 0.25f, 0.90f);
-    const Vector4 COL_SYS_FILL(0.18f, 0.17f, 0.12f, 0.92f);
-    const Vector4 COL_SYS_TEXT(1.00f, 0.92f, 0.45f, 1.00f);
+    const DirectX::SimpleMath::Vector4 COL_SYS_BORDER(0.85f, 0.72f, 0.25f, 0.90f);
+    const DirectX::SimpleMath::Vector4 COL_SYS_FILL(0.18f, 0.17f, 0.12f, 0.92f);
+    const DirectX::SimpleMath::Vector4 COL_SYS_TEXT(1.00f, 0.92f, 0.45f, 1.00f);
 
-    const Vector4 COL_HEADER_TEXT(0.90f, 0.95f, 1.00f, 1.00f);
-    const Vector4 COL_STATUS_TEXT(0.65f, 0.92f, 1.00f, 1.00f);
+    const DirectX::SimpleMath::Vector4 COL_HEADER_TEXT(0.90f, 0.95f, 1.00f, 1.00f);
+    const DirectX::SimpleMath::Vector4 COL_STATUS_TEXT(0.65f, 0.92f, 1.00f, 1.00f);
 }
 
 namespace
@@ -88,14 +93,14 @@ namespace
     {
         float maxW = 0.0f;
         float curW = 0.0f;
-        for (wchar_t ch : text)
+        for (const wchar_t ch : text)
         {
             if (ch == L'\n')
             {
                 maxW = (std::max)(maxW, curW);
                 curW = 0.0f;
             }
-            else if (ch <= 0x007F)
+            else if (ch <= ChatLogStyle::ASCII_MAX_CODE)
             {
                 curW += ChatLogStyle::HALFWIDTH_CHAR_W;
             }
@@ -108,20 +113,21 @@ namespace
     }
 
     // 2D矩形描画ヘルパー
-    void DrawSolidRect(PrimitiveBatch<VertexPositionColor>* batch, float x, float y, float w, float h,
-                       const Vector4& col)
+    void DrawSolidRect(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batch, float x, float y, float w, float h,
+                       const DirectX::SimpleMath::Vector4& col)
     {
-        VertexPositionColor v0(Vector3(x, y, 0.0f), col);
-        VertexPositionColor v1(Vector3(x + w, y, 0.0f), col);
-        VertexPositionColor v2(Vector3(x, y + h, 0.0f), col);
-        VertexPositionColor v3(Vector3(x + w, y + h, 0.0f), col);
+        const DirectX::VertexPositionColor v0(DirectX::SimpleMath::Vector3(x, y, 0.0f), col);
+        const DirectX::VertexPositionColor v1(DirectX::SimpleMath::Vector3(x + w, y, 0.0f), col);
+        const DirectX::VertexPositionColor v2(DirectX::SimpleMath::Vector3(x, y + h, 0.0f), col);
+        const DirectX::VertexPositionColor v3(DirectX::SimpleMath::Vector3(x + w, y + h, 0.0f), col);
         batch->DrawTriangle(v0, v1, v2);
         batch->DrawTriangle(v2, v1, v3);
     }
 
     // 二重枠付き吹き出し描画ヘルパー
-    void DrawBubbleBox(PrimitiveBatch<VertexPositionColor>* batch, float x, float y, float w, float h,
-                       float borderThickness, const Vector4& borderCol, const Vector4& fillCol)
+    void DrawBubbleBox(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batch, float x, float y, float w, float h,
+                       float borderThickness, const DirectX::SimpleMath::Vector4& borderCol,
+                       const DirectX::SimpleMath::Vector4& fillCol)
     {
         DrawSolidRect(batch, x - borderThickness, y - borderThickness, w + borderThickness * 2.0f,
                       h + borderThickness * 2.0f, borderCol);
@@ -142,57 +148,70 @@ void GameLogManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
 
     DirectX::CreateWICTextureFromFile(device, ChatLogStyle::BUTTON_TEXTURE_PATH, nullptr,
                                       m_logButtonTexture.ReleaseAndGetAddressOf());
+
+    DirectX::BasicEffect tempEffect(device);
+    tempEffect.SetVertexColorEnabled(true);
+    tempEffect.SetTextureEnabled(false);
+
+    const void* shaderByteCode = nullptr;
+    size_t byteCodeLength = 0;
+    tempEffect.GetVertexShaderBytecode(&shaderByteCode, &byteCodeLength);
+    device->CreateInputLayout(DirectX::VertexPositionColor::InputElements,
+                              DirectX::VertexPositionColor::InputElementCount, shaderByteCode, byteCodeLength,
+                              m_colorInputLayout.ReleaseAndGetAddressOf());
 }
 
-void GameLogManager::AddLog(const std::wstring& message)
+GameLogManager::LogSpeaker GameLogManager::DetectSpeaker(const std::wstring& message)
 {
-    LogEntry entry;
-
     if (message.rfind(L"あなた", 0) == 0)
     {
-        entry.speaker = LogSpeaker::Self;
+        return LogSpeaker::Self;
     }
-    else if (message.rfind(L"あいて", 0) == 0 || message.rfind(L"相手", 0) == 0)
+    if (message.rfind(L"あいて", 0) == 0 || message.rfind(L"相手", 0) == 0)
     {
-        entry.speaker = LogSpeaker::Enemy;
+        return LogSpeaker::Enemy;
     }
-    else
-    {
-        entry.speaker = LogSpeaker::System;
-    }
+    return LogSpeaker::System;
+}
 
-    std::wstring wrapped;
+std::wstring GameLogManager::WrapLogText(const std::wstring& message, size_t& outLineCount, size_t& outMaxChars)
+{
+    std::wstring wrapped = {};
     size_t currentChars = 0;
-    size_t lineCount = 1;
-    size_t maxChars = 1;
+    outLineCount = 1;
+    outMaxChars = 1;
 
-    for (wchar_t ch : message)
+    for (const wchar_t ch : message)
     {
         if (ch == L'\n')
         {
-            maxChars = (std::max)(maxChars, currentChars);
+            outMaxChars = (std::max)(outMaxChars, currentChars);
             currentChars = 0;
-            lineCount++;
+            outLineCount++;
             wrapped += ch;
             continue;
         }
 
         if (currentChars >= ChatLogStyle::MAX_CHARS_PER_LINE)
         {
-            maxChars = (std::max)(maxChars, currentChars);
+            outMaxChars = (std::max)(outMaxChars, currentChars);
             wrapped += L'\n';
             currentChars = 0;
-            lineCount++;
+            outLineCount++;
         }
 
         wrapped += ch;
         currentChars++;
     }
-    maxChars = (std::max)(maxChars, currentChars);
+    outMaxChars = (std::max)(outMaxChars, currentChars);
+    return wrapped;
+}
 
-    entry.text = std::move(wrapped);
-    entry.lineCount = lineCount;
-    entry.maxLineChars = maxChars;
+void GameLogManager::AddLog(const std::wstring& message)
+{
+    LogEntry entry = {};
+    entry.speaker = DetectSpeaker(message);
+    entry.text = WrapLogText(message, entry.lineCount, entry.maxLineChars);
 
     m_logs.push_back(std::move(entry));
 
@@ -214,7 +233,7 @@ void GameLogManager::Update(const DirectX::Mouse::State& mouseState, float scree
         m_hasInitScrollWheel = true;
     }
 
-    int scrollDelta = mouseState.scrollWheelValue - m_lastScrollWheel;
+    const int scrollDelta = mouseState.scrollWheelValue - m_lastScrollWheel;
     m_lastScrollWheel = mouseState.scrollWheelValue;
 
     if (m_showLogWindow && scrollDelta != 0)
@@ -238,31 +257,38 @@ bool GameLogManager::IsButtonClicked(DirectX::Mouse::ButtonStateTracker& tracker
     return m_isButtonHovered && (tracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED);
 }
 
-void GameLogManager::RenderButton(ID3D11DeviceContext* context, PrimitiveBatch<VertexPositionTexture>* batch,
-                                  BasicEffect* effect, ID3D11InputLayout* inputLayout)
+void GameLogManager::RenderButton(ID3D11DeviceContext* context,
+                                  DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* batch,
+                                  DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout)
 {
     if (!m_logButtonTexture || !batch || !effect)
+    {
         return;
+    }
 
-    float baseW = static_cast<float>(m_logButtonRect.right - m_logButtonRect.left);
-    float baseH = static_cast<float>(m_logButtonRect.bottom - m_logButtonRect.top);
-    float scale = m_isButtonHovered ? ChatLogStyle::HOVER_SCALE : 1.0f;
+    const float baseW = static_cast<float>(m_logButtonRect.right - m_logButtonRect.left);
+    const float baseH = static_cast<float>(m_logButtonRect.bottom - m_logButtonRect.top);
+    const float scale = m_isButtonHovered ? ChatLogStyle::HOVER_SCALE : ChatLogStyle::NORMAL_SCALE;
 
-    float bWidth = baseW * scale;
-    float bHeight = baseH * scale;
+    const float bWidth = baseW * scale;
+    const float bHeight = baseH * scale;
 
-    float btnX = static_cast<float>(m_logButtonRect.left) - (bWidth - baseW) * 0.5f;
-    float btnY = static_cast<float>(m_logButtonRect.top) - (bHeight - baseH) * 0.5f;
+    const float btnX = static_cast<float>(m_logButtonRect.left) - (bWidth - baseW) * ChatLogStyle::HALF_SCALE;
+    const float btnY = static_cast<float>(m_logButtonRect.top) - (bHeight - baseH) * ChatLogStyle::HALF_SCALE;
 
     context->IASetInputLayout(inputLayout);
     effect->SetTexture(m_logButtonTexture.Get());
     effect->Apply(context);
 
     batch->Begin();
-    VertexPositionTexture v0(Vector3(btnX, btnY, 0.0f), Vector2(0.0f, 0.0f));
-    VertexPositionTexture v1(Vector3(btnX + bWidth, btnY, 0.0f), Vector2(1.0f, 0.0f));
-    VertexPositionTexture v2(Vector3(btnX, btnY + bHeight, 0.0f), Vector2(0.0f, 1.0f));
-    VertexPositionTexture v3(Vector3(btnX + bWidth, btnY + bHeight, 0.0f), Vector2(1.0f, 1.0f));
+    const DirectX::VertexPositionTexture v0(DirectX::SimpleMath::Vector3(btnX, btnY, 0.0f),
+                                            DirectX::SimpleMath::Vector2(0.0f, 0.0f));
+    const DirectX::VertexPositionTexture v1(DirectX::SimpleMath::Vector3(btnX + bWidth, btnY, 0.0f),
+                                            DirectX::SimpleMath::Vector2(1.0f, 0.0f));
+    const DirectX::VertexPositionTexture v2(DirectX::SimpleMath::Vector3(btnX, btnY + bHeight, 0.0f),
+                                            DirectX::SimpleMath::Vector2(0.0f, 1.0f));
+    const DirectX::VertexPositionTexture v3(DirectX::SimpleMath::Vector3(btnX + bWidth, btnY + bHeight, 0.0f),
+                                            DirectX::SimpleMath::Vector2(1.0f, 1.0f));
     batch->DrawTriangle(v0, v1, v2);
     batch->DrawTriangle(v2, v1, v3);
     batch->End();
@@ -270,7 +296,7 @@ void GameLogManager::RenderButton(ID3D11DeviceContext* context, PrimitiveBatch<V
 
 GameLogManager::PanelBounds GameLogManager::CalculatePanelBounds(float screenWidth, float screenHeight) const
 {
-    PanelBounds bounds{};
+    PanelBounds bounds = {};
     bounds.panelX = ChatLogStyle::PANEL_MARGIN_X;
     bounds.panelY = ChatLogStyle::PANEL_MARGIN_TOP;
     bounds.panelW = (std::max)(ChatLogStyle::PANEL_MIN_WIDTH, screenWidth - ChatLogStyle::PANEL_MARGIN_X * 2.0f);
@@ -286,25 +312,26 @@ GameLogManager::PanelBounds GameLogManager::CalculatePanelBounds(float screenWid
 
 std::vector<GameLogManager::LayoutItem> GameLogManager::BuildLayout(const PanelBounds& bounds, float& outBaseOffsetY)
 {
-    std::vector<LayoutItem> layoutItems;
+    std::vector<LayoutItem> layoutItems = {};
     layoutItems.reserve(m_logs.size());
 
-    float maxBubbleW = bounds.panelW * ChatLogStyle::BUBBLE_MAX_WIDTH_RATIO;
+    const float maxBubbleW = bounds.panelW * ChatLogStyle::BUBBLE_MAX_WIDTH_RATIO;
     float totalContentH = 0.0f;
 
     for (size_t i = 0; i < m_logs.size(); ++i)
     {
         const auto& entry = m_logs[i];
 
-        float textW = MeasureTextPixelWidth(entry.text) + ChatLogStyle::BUBBLE_TEXT_MARGIN;
-        float boxW = std::clamp(textW + ChatLogStyle::BUBBLE_PAD_X * 2.0f, ChatLogStyle::BUBBLE_MIN_WIDTH, maxBubbleW);
-        float boxH =
+        const float textW = MeasureTextPixelWidth(entry.text) + ChatLogStyle::BUBBLE_TEXT_MARGIN;
+        const float boxW =
+            std::clamp(textW + ChatLogStyle::BUBBLE_PAD_X * 2.0f, ChatLogStyle::BUBBLE_MIN_WIDTH, maxBubbleW);
+        const float boxH =
             static_cast<float>(entry.lineCount) * ChatLogStyle::LINE_HEIGHT + ChatLogStyle::BUBBLE_PAD_Y * 2.0f;
 
-        float labelH = (entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H;
-        float blockH = labelH + boxH;
+        const float labelH = (entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H;
+        const float blockH = labelH + boxH;
 
-        LayoutItem item{};
+        LayoutItem item = {};
         item.logIndex = i;
         item.boxW = boxW;
         item.boxH = boxH;
@@ -320,7 +347,7 @@ std::vector<GameLogManager::LayoutItem> GameLogManager::BuildLayout(const PanelB
         }
         else
         {
-            item.boxX = bounds.panelX + (bounds.panelW - boxW) * 0.5f;
+            item.boxX = bounds.panelX + (bounds.panelW - boxW) * ChatLogStyle::HALF_SCALE;
         }
 
         layoutItems.push_back(item);
@@ -341,12 +368,12 @@ std::vector<GameLogManager::LayoutItem> GameLogManager::BuildLayout(const PanelB
     return layoutItems;
 }
 
-void GameLogManager::RenderPanelBackground(PrimitiveBatch<VertexPositionColor>* batchColor, const PanelBounds& bounds,
-                                           float screenWidth, float screenHeight) const
+void GameLogManager::RenderPanelBackground(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
+                                           const PanelBounds& bounds, float screenWidth, float screenHeight) const
 {
     DrawSolidRect(batchColor, 0.0f, 0.0f, screenWidth, screenHeight, ChatLogStyle::COL_SCREEN_DIM);
 
-    float border = ChatLogStyle::PANEL_BORDER_THICKNESS;
+    const float border = ChatLogStyle::PANEL_BORDER_THICKNESS;
     DrawSolidRect(batchColor, bounds.panelX - border, bounds.panelY - border, bounds.panelW + border * 2.0f,
                   bounds.panelH + border * 2.0f, ChatLogStyle::COL_PANEL_BORDER);
     DrawSolidRect(batchColor, bounds.panelX, bounds.panelY, bounds.panelW, bounds.panelH, ChatLogStyle::COL_PANEL_BG);
@@ -359,32 +386,38 @@ void GameLogManager::RenderPanelBackground(PrimitiveBatch<VertexPositionColor>* 
                   ChatLogStyle::STATUS_DIVIDER_H, ChatLogStyle::COL_STATUS_DIVIDER);
 }
 
-void GameLogManager::RenderBubbles(PrimitiveBatch<VertexPositionColor>* batchColor, const PanelBounds& bounds,
-                                   const std::vector<LayoutItem>& layoutItems, float baseOffsetY) const
+void GameLogManager::RenderBubbles(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
+                                   const PanelBounds& bounds, const std::vector<LayoutItem>& layoutItems,
+                                   float baseOffsetY) const
 {
     for (const auto& item : layoutItems)
     {
         const auto& entry = m_logs[item.logIndex];
-        float drawY = baseOffsetY + item.boxY;
-        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
-        float bottomEdge = drawY + item.boxH;
+        const float drawY = baseOffsetY + item.boxY;
+        const float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
+        const float bottomEdge = drawY + item.boxH;
 
         if (topEdge < bounds.contentTop || bottomEdge > bounds.contentBottom)
+        {
             continue;
+        }
 
         if (entry.speaker == LogSpeaker::Self)
         {
             DrawBubbleBox(batchColor, item.boxX, drawY, item.boxW, item.boxH, ChatLogStyle::BUBBLE_BORDER_PLAYER,
                           ChatLogStyle::COL_SELF_BORDER, ChatLogStyle::COL_SELF_FILL);
 
-            float tailX = item.boxX + item.boxW;
-            float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
-            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), ChatLogStyle::COL_SELF_BORDER);
-            VertexPositionColor t1(
-                Vector3(tailX + ChatLogStyle::TAIL_SIZE, tailY + ChatLogStyle::TAIL_HEIGHT * 0.5f, 0.0f),
+            const float tailX = item.boxX + item.boxW;
+            const float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
+            const DirectX::VertexPositionColor t0(DirectX::SimpleMath::Vector3(tailX, tailY, 0.0f),
+                                                  ChatLogStyle::COL_SELF_BORDER);
+            const DirectX::VertexPositionColor t1(
+                DirectX::SimpleMath::Vector3(tailX + ChatLogStyle::TAIL_SIZE,
+                                             tailY + ChatLogStyle::TAIL_HEIGHT * ChatLogStyle::HALF_SCALE, 0.0f),
                 ChatLogStyle::COL_SELF_BORDER);
-            VertexPositionColor t2(Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
-                                   ChatLogStyle::COL_SELF_BORDER);
+            const DirectX::VertexPositionColor t2(
+                DirectX::SimpleMath::Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
+                ChatLogStyle::COL_SELF_BORDER);
             batchColor->DrawTriangle(t0, t1, t2);
         }
         else if (entry.speaker == LogSpeaker::Enemy)
@@ -392,13 +425,16 @@ void GameLogManager::RenderBubbles(PrimitiveBatch<VertexPositionColor>* batchCol
             DrawBubbleBox(batchColor, item.boxX, drawY, item.boxW, item.boxH, ChatLogStyle::BUBBLE_BORDER_PLAYER,
                           ChatLogStyle::COL_ENEMY_BORDER, ChatLogStyle::COL_ENEMY_FILL);
 
-            float tailX = item.boxX;
-            float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
-            VertexPositionColor t0(Vector3(tailX, tailY, 0.0f), ChatLogStyle::COL_ENEMY_BORDER);
-            VertexPositionColor t1(Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
-                                   ChatLogStyle::COL_ENEMY_BORDER);
-            VertexPositionColor t2(
-                Vector3(tailX - ChatLogStyle::TAIL_SIZE, tailY + ChatLogStyle::TAIL_HEIGHT * 0.5f, 0.0f),
+            const float tailX = item.boxX;
+            const float tailY = drawY + ChatLogStyle::TAIL_OFFSET_Y;
+            const DirectX::VertexPositionColor t0(DirectX::SimpleMath::Vector3(tailX, tailY, 0.0f),
+                                                  ChatLogStyle::COL_ENEMY_BORDER);
+            const DirectX::VertexPositionColor t1(
+                DirectX::SimpleMath::Vector3(tailX, tailY + ChatLogStyle::TAIL_HEIGHT, 0.0f),
+                ChatLogStyle::COL_ENEMY_BORDER);
+            const DirectX::VertexPositionColor t2(
+                DirectX::SimpleMath::Vector3(tailX - ChatLogStyle::TAIL_SIZE,
+                                             tailY + ChatLogStyle::TAIL_HEIGHT * ChatLogStyle::HALF_SCALE, 0.0f),
                 ChatLogStyle::COL_ENEMY_BORDER);
             batchColor->DrawTriangle(t0, t1, t2);
         }
@@ -414,42 +450,47 @@ void GameLogManager::RenderTexts(Imase::DebugRenderer& debugRenderer, const Pane
                                  const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn,
                                  int maxTurns, int p1PaintedTiles, int p2PaintedTiles) const
 {
-    debugRenderer.DrawText(
-        Vector2(bounds.panelX + ChatLogStyle::HEADER_TEXT_OFFSET_X, bounds.panelY + ChatLogStyle::HEADER_TEXT_OFFSET_Y),
-        ChatLogStyle::COL_HEADER_TEXT, L"BATTLE LOG  (ホイールでスクロール / LOGボタンで閉じる)");
+    debugRenderer.DrawText(DirectX::SimpleMath::Vector2(bounds.panelX + ChatLogStyle::HEADER_TEXT_OFFSET_X,
+                                                        bounds.panelY + ChatLogStyle::HEADER_TEXT_OFFSET_Y),
+                           ChatLogStyle::COL_HEADER_TEXT, L"BATTLE LOG  (ホイールでスクロール / LOGボタンで閉じる)");
 
-    int remainingTurns = (std::max)(0, maxTurns - currentTurn);
-    wchar_t statusBuf[128] = {};
+    const int remainingTurns = (std::max)(0, maxTurns - currentTurn);
+    wchar_t statusBuf[LogConstants::STATUS_BUFFER_SIZE] = {};
     swprintf_s(statusBuf, L"【現在手数】 %d / %d手 (残り %d手)      【陣地塗り】 青(1P): %dマス  vs  赤(2P): %dマス",
                currentTurn, maxTurns, remainingTurns, p1PaintedTiles, p2PaintedTiles);
-    debugRenderer.DrawText(Vector2(bounds.panelX + ChatLogStyle::STATUS_TEXT_OFFSET_X,
-                                   bounds.statusBarY + ChatLogStyle::STATUS_TEXT_OFFSET_Y),
+    debugRenderer.DrawText(DirectX::SimpleMath::Vector2(bounds.panelX + ChatLogStyle::STATUS_TEXT_OFFSET_X,
+                                                        bounds.statusBarY + ChatLogStyle::STATUS_TEXT_OFFSET_Y),
                            ChatLogStyle::COL_STATUS_TEXT, statusBuf);
 
     for (const auto& item : layoutItems)
     {
         const auto& entry = m_logs[item.logIndex];
-        float drawY = baseOffsetY + item.boxY;
-        float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
-        float bottomEdge = drawY + item.boxH;
+        const float drawY = baseOffsetY + item.boxY;
+        const float topEdge = drawY - ((entry.speaker == LogSpeaker::System) ? 0.0f : ChatLogStyle::SPEAKER_LABEL_H);
+        const float bottomEdge = drawY + item.boxH;
 
         if (topEdge < bounds.contentTop || bottomEdge > bounds.contentBottom)
+        {
             continue;
+        }
 
-        Vector2 textPos(item.boxX + ChatLogStyle::BUBBLE_PAD_X, drawY + ChatLogStyle::BUBBLE_PAD_Y);
+        const DirectX::SimpleMath::Vector2 textPos(item.boxX + ChatLogStyle::BUBBLE_PAD_X,
+                                                   drawY + ChatLogStyle::BUBBLE_PAD_Y);
 
         if (entry.speaker == LogSpeaker::Self)
         {
-            debugRenderer.DrawText(Vector2(item.boxX + item.boxW - ChatLogStyle::SELF_LABEL_RIGHT_OFFSET,
-                                           topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
-                                   ChatLogStyle::COL_SELF_LABEL, L"YOU");
-            debugRenderer.DrawText(textPos, Colors::White, entry.text);
+            debugRenderer.DrawText(
+                DirectX::SimpleMath::Vector2(item.boxX + item.boxW - ChatLogStyle::SELF_LABEL_RIGHT_OFFSET,
+                                             topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
+                ChatLogStyle::COL_SELF_LABEL, L"YOU");
+            debugRenderer.DrawText(textPos, DirectX::Colors::White, entry.text);
         }
         else if (entry.speaker == LogSpeaker::Enemy)
         {
-            debugRenderer.DrawText(Vector2(item.boxX, topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
-                                   ChatLogStyle::COL_ENEMY_LABEL, L"OPPONENT");
-            debugRenderer.DrawText(textPos, Colors::White, entry.text);
+            debugRenderer.DrawText(
+                DirectX::SimpleMath::Vector2(item.boxX, topEdge + ChatLogStyle::SPEAKER_LABEL_OFFSET_Y),
+                ChatLogStyle::COL_ENEMY_LABEL, L"OPPONENT");
+            debugRenderer.DrawText(textPos, DirectX::Colors::White, entry.text);
         }
         else
         {
@@ -458,44 +499,34 @@ void GameLogManager::RenderTexts(Imase::DebugRenderer& debugRenderer, const Pane
     }
 }
 
-void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, Imase::DebugRenderer& debugRenderer,
-                            PrimitiveBatch<VertexPositionColor>* batchColor, BasicEffect* effectColor,
-                            float screenWidth, float screenHeight, int currentTurn, int maxTurns, int p1PaintedTiles,
-                            int p2PaintedTiles)
+void GameLogManager::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
+                            Imase::DebugRenderer& debugRenderer,
+                            DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
+                            DirectX::BasicEffect* effectColor, float screenWidth, float screenHeight, int currentTurn,
+                            int maxTurns, int p1PaintedTiles, int p2PaintedTiles)
 {
-    if (!m_showLogWindow || batchColor == nullptr || effectColor == nullptr)
-        return;
-
-    Matrix projection = Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
-    effectColor->SetProjection(projection);
-    effectColor->SetWorld(Matrix::Identity);
-    effectColor->SetView(Matrix::Identity);
-    effectColor->SetVertexColorEnabled(true);
-    effectColor->SetTextureEnabled(false);
-
-    Microsoft::WRL::ComPtr<ID3D11Device> device;
-    context->GetDevice(device.GetAddressOf());
-
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> inputLayout;
-    void const* shaderByteCode = nullptr;
-    size_t byteCodeLength = 0;
-    effectColor->GetVertexShaderBytecode(&shaderByteCode, &byteCodeLength);
-
-    if (FAILED(device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount,
-                                         shaderByteCode, byteCodeLength, inputLayout.GetAddressOf())))
+    if (!m_showLogWindow || batchColor == nullptr || effectColor == nullptr || !m_colorInputLayout)
     {
         return;
     }
 
-    context->IASetInputLayout(inputLayout.Get());
+    const DirectX::SimpleMath::Matrix projection =
+        DirectX::SimpleMath::Matrix::CreateOrthographicOffCenter(0.0f, screenWidth, screenHeight, 0.0f, 0.0f, 1.0f);
+    effectColor->SetProjection(projection);
+    effectColor->SetWorld(DirectX::SimpleMath::Matrix::Identity);
+    effectColor->SetView(DirectX::SimpleMath::Matrix::Identity);
+    effectColor->SetVertexColorEnabled(true);
+    effectColor->SetTextureEnabled(false);
+
+    context->IASetInputLayout(m_colorInputLayout.Get());
     context->OMSetBlendState(states.AlphaBlend(), nullptr, 0xFFFFFFFF);
     context->RSSetState(states.CullNone());
     context->OMSetDepthStencilState(states.DepthNone(), 0);
     effectColor->Apply(context);
 
-    PanelBounds bounds = CalculatePanelBounds(screenWidth, screenHeight);
+    const PanelBounds bounds = CalculatePanelBounds(screenWidth, screenHeight);
     float baseOffsetY = 0.0f;
-    std::vector<LayoutItem> layoutItems = BuildLayout(bounds, baseOffsetY);
+    const std::vector<LayoutItem> layoutItems = BuildLayout(bounds, baseOffsetY);
 
     batchColor->Begin();
     RenderPanelBackground(batchColor, bounds, screenWidth, screenHeight);
@@ -504,8 +535,8 @@ void GameLogManager::Render(ID3D11DeviceContext* context, CommonStates& states, 
 
     RenderTexts(debugRenderer, bounds, layoutItems, baseOffsetY, currentTurn, maxTurns, p1PaintedTiles, p2PaintedTiles);
 
-    effectColor->SetWorld(Matrix::Identity);
-    effectColor->SetView(Matrix::Identity);
-    effectColor->SetProjection(Matrix::Identity);
+    effectColor->SetWorld(DirectX::SimpleMath::Matrix::Identity);
+    effectColor->SetView(DirectX::SimpleMath::Matrix::Identity);
+    effectColor->SetProjection(DirectX::SimpleMath::Matrix::Identity);
     context->OMSetDepthStencilState(states.DepthDefault(), 0);
 }

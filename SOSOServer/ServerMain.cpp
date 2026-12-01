@@ -1,21 +1,22 @@
-﻿#include "SOSOServerEngine.h"
+﻿//--------------------------------------------------------------------------------------
+// File: ServerMain.cpp
+// 作成者: 福井爽太
+// 概要: 専用ゲームサーバー（SOSOServer）のエントリーポイント
+//--------------------------------------------------------------------------------------
+#include "SOSOServerEngine.h"
 
 int main()
 {
-	//SOSOServerEngineのインスタンス生成
-	SOSOServerEngine server;
+    SOSOServerEngine server = {};
 
-	//通信設定パラメータ
-	ServerNetworkConfig config;
-	config.port      = 46860;
-	config.targetFps = 60;
+    ServerNetworkConfig config = {};
+    config.port = ServerConfigConstants::DEFAULT_PORT;
+    config.targetFps = ServerConfigConstants::DEFAULT_TARGET_FPS;
 
-	//サーバーの初期化及び起動
-	if (server.Initialize(config))
-	{
-		//メインループの開始（プログラム終了まで実行）
-		server.Run();
-	}
+    if (server.Initialize(config))
+    {
+        server.Run();
+    }
 
-	return 0;
+    return 0;
 }

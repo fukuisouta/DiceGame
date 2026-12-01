@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: SkillManager.h
+// 作成者: 福井爽太
+// 概要: スキルカードのテクスチャ管理・手札配布・プレイヤー/通信相手/CPUのスキル発動制御クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <d3d11.h>
 #include <SimpleMath.h>
@@ -11,9 +16,10 @@
 
 class GamePlaySceneBase;
 
+// スキルマネージャー定数定義
 namespace SkillManagerConstants
 {
-    constexpr size_t HAND_CARD_COUNT = 3;
+    constexpr size_t HAND_CARD_COUNT = 3; // 1プレイヤーあたりの手札枚数
 }
 
 // スキルカードの種類定義（凍結を除外）
@@ -28,14 +34,14 @@ enum class SkillType
 // 手札スキルカードのデータ構造体
 struct SkillCard
 {
-    SkillType type;
-    std::wstring name;
-    std::wstring description;
-    RECT rect;
+    SkillType type = SkillType::ReRoll;
+    std::wstring name = {};
+    std::wstring description = {};
+    RECT rect = {0, 0, 0, 0};
     bool isHovered = false;
     bool isUsed = false;
     DirectX::SimpleMath::Vector4 color = DirectX::SimpleMath::Vector4(1.0f, 1.0f, 1.0f, 1.0f);
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture = nullptr;
 };
 
 // スキルカードのデッキ管理、手札配布、効果発動制御クラス
@@ -103,9 +109,20 @@ public:
     }
 
 private:
-    std::array<SkillCard, SkillManagerConstants::HAND_CARD_COUNT> m_handCards;
-    std::array<SkillCard, SkillManagerConstants::HAND_CARD_COUNT> m_aiHandCards;
-    std::unordered_map<SkillType, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_cardTextures;
+    // 全4種類のスキルカードマスターリストを構築するヘルパー関数
+    std::vector<SkillCard> CreateMasterSkillDeck();
+
+    // CPU（2P）が蘇生スキルを発動できる自陣空きマスを探索し蘇生を実行するヘルパー関数
+    bool TryAIRevive(GamePlaySceneBase* scene, DiceBattleGame& gameLogic) const;
+
+    // CPU（2P）の指定スキルカード1枚について発動条件を評価し、可能なら発動するヘルパー関数
+    bool TryActivateAISkillCard(const SkillCard& card, GamePlaySceneBase* scene, DiceBattleGame& gameLogic,
+                                bool hasMovedThisTurn);
+
+private:
+    std::array<SkillCard, SkillManagerConstants::HAND_CARD_COUNT> m_handCards = {};
+    std::array<SkillCard, SkillManagerConstants::HAND_CARD_COUNT> m_aiHandCards = {};
+    std::unordered_map<SkillType, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_cardTextures = {};
 
     bool m_isReviveSelecting = false;
     bool m_isDoubleRollActive = false;

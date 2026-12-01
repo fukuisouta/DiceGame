@@ -1,54 +1,134 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: FirstTurnController.cpp
+// 作成者: 福井爽太
+// 概要: 先攻・後攻決定ダイスロール演出（3D投擲・スポットライト・2D案内）および勝敗判定管理クラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "FirstTurnController.h"
 #include "GameContext.h"
+#include "PieceDropAnimator.h"
+#include "TurnManager.h"
+#include "GameLogManager.h"
+#include "NetworkSyncCoordinator.h"
 #include "Framework/SoundManager.h"
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
 #include <random>
 
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
-
 namespace FirstTurnConstants
 {
+    constexpr uint8_t PLAYER_ROLE_DRAW = 0;
+    constexpr uint8_t PLAYER_ROLE_P1 = 1;
+    constexpr uint8_t PLAYER_ROLE_P2 = 2;
+
+    constexpr int MIN_DICE_FACE = 1;
+    constexpr int MAX_DICE_FACE = 6;
+
     constexpr float ROLL_DURATION = 2.0f;
     constexpr float WAIT_TENSION_TIME = 0.6f;
     constexpr float RESULT_DISPLAY_TIME = 2.8f;
     constexpr float SPOTLIGHT_FADE_OUT_TIME = 0.6f;
     constexpr float SPOTLIGHT_FADE_IN_SPEED = 2.0f;
+    constexpr float GAME_START_NOTICE_DURATION = 1.8f;
+
+    constexpr float DICE_OFFSET_X = 2.2f;
+    constexpr float DICE_INIT_Y = 2.5f;
+    constexpr float DICE_TARGET_Y = 2.2f;
+    constexpr float THROW_START_X = 5.5f;
+    constexpr float THROW_START_Y = 3.5f;
+    constexpr float THROW_START_Z = 9.5f;
+
+    constexpr float THROW_AIR_RATIO = 0.60f;
+    constexpr float THROW_BOUNCE_RATIO = 0.40f;
+    constexpr float THROW_ARC_HEIGHT = 4.5f;
+    constexpr float THROW_BOUNCE_HEIGHT = 1.2f;
+    constexpr float THROW_SNAP_RATE = 0.35f;
+
+    constexpr float SPIN1_YAW = 11.0f;
+    constexpr float SPIN1_PITCH = 9.0f;
+    constexpr float SPIN1_ROLL = 7.5f;
+    constexpr float SPIN2_YAW = -10.5f;
+    constexpr float SPIN2_PITCH = 9.5f;
+    constexpr float SPIN2_ROLL = -8.0f;
+
+    constexpr float ALPHA_EPSILON = 0.001f;
+    constexpr float SCREEN_DIM_ALPHA = 0.68f;
+    constexpr int SPOTLIGHT_SEGMENTS = 32;
+    constexpr float SPOTLIGHT_TOP_Y = 14.0f;
+    constexpr float SPOTLIGHT_BOT_Y = 1.2f;
+    constexpr float SPOTLIGHT_TOP_RADIUS = 0.45f;
+    constexpr float SPOTLIGHT_BOT_RADIUS = 2.6f;
+    constexpr float SPOTLIGHT_TOP_ALPHA = 0.45f;
+    constexpr float SPOTLIGHT_FLOOR_ALPHA = 0.65f;
+
+    constexpr size_t LOG_BUFFER_SIZE = 128;
+    constexpr float HALF_SCALE = 0.5f;
+    constexpr float BANNER_TEXT_OFFSET_X = 160.0f;
+    constexpr float BANNER_TEXT_Y = 30.0f;
 }
 
-Quaternion FirstTurnController::GetDiceFaceRotation(int face)
+DirectX::SimpleMath::Quaternion FirstTurnController::GetDiceFaceRotation(int face)
 {
     switch (face)
     {
         case 1:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitZ, XM_PIDIV2);
+            return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitZ,
+                                                                        DirectX::XM_PIDIV2);
         case 2:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitX, -XM_PIDIV2);
+            return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                        -DirectX::XM_PIDIV2);
         case 3:
-            return Quaternion::Identity;
+            return DirectX::SimpleMath::Quaternion::Identity;
         case 4:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitX, XM_PI);
+            return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                        DirectX::XM_PI);
         case 5:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitX, XM_PIDIV2);
+            return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitX,
+                                                                        DirectX::XM_PIDIV2);
         case 6:
-            return Quaternion::CreateFromAxisAngle(Vector3::UnitZ, -XM_PIDIV2);
+            return DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(DirectX::SimpleMath::Vector3::UnitZ,
+                                                                        -DirectX::XM_PIDIV2);
         default:
-            return Quaternion::Identity;
+            return DirectX::SimpleMath::Quaternion::Identity;
     }
+}
+
+DirectX::SimpleMath::Vector3 FirstTurnController::CalcThrowPos(const DirectX::SimpleMath::Vector3& start,
+                                                               const DirectX::SimpleMath::Vector3& target,
+                                                               float progress)
+{
+    if (progress < FirstTurnConstants::THROW_AIR_RATIO)
+    {
+        const float airT = progress / FirstTurnConstants::THROW_AIR_RATIO;
+        DirectX::SimpleMath::Vector3 pos = DirectX::SimpleMath::Vector3::Lerp(start, target, airT);
+        pos.y += std::sin(airT * DirectX::XM_PI) * FirstTurnConstants::THROW_ARC_HEIGHT;
+        return pos;
+    }
+
+    const float bounceT = (progress - FirstTurnConstants::THROW_AIR_RATIO) / FirstTurnConstants::THROW_BOUNCE_RATIO;
+    DirectX::SimpleMath::Vector3 pos = target;
+    pos.y += std::abs(std::sin(bounceT * DirectX::XM_PI * 2.0f)) * (1.0f - bounceT) *
+             FirstTurnConstants::THROW_BOUNCE_HEIGHT;
+    return pos;
+}
+
+PlayerType FirstTurnController::GetDecidedFirstPlayer() const
+{
+    return (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_P2) ? PlayerType::Player2 : PlayerType::Player1;
 }
 
 void FirstTurnController::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
     m_p1Dice.Initialize(device, context, "Resources/Models/BlueDice.cmo");
-    m_p1Dice.SetPosition(Vector3(-2.2f, 2.5f, 0.0f));
-    m_p1Dice.SetRotation(Quaternion::Identity);
+    m_p1Dice.SetPosition(
+        DirectX::SimpleMath::Vector3(-FirstTurnConstants::DICE_OFFSET_X, FirstTurnConstants::DICE_INIT_Y, 0.0f));
+    m_p1Dice.SetRotation(DirectX::SimpleMath::Quaternion::Identity);
 
     m_p2Dice.Initialize(device, context, "Resources/Models/RedDice.cmo");
-    m_p2Dice.SetPosition(Vector3(2.2f, 2.5f, 0.0f));
-    m_p2Dice.SetRotation(Quaternion::Identity);
+    m_p2Dice.SetPosition(
+        DirectX::SimpleMath::Vector3(FirstTurnConstants::DICE_OFFSET_X, FirstTurnConstants::DICE_INIT_Y, 0.0f));
+    m_p2Dice.SetRotation(DirectX::SimpleMath::Quaternion::Identity);
 
     m_phase = Phase::Rolling;
     m_spotlightAlpha = 0.0f;
@@ -67,7 +147,9 @@ void FirstTurnController::OnReceiveResult(int p1Roll, int p2Roll, uint8_t firstP
 bool FirstTurnController::ConsumePendingLog(std::wstring& outLog)
 {
     if (m_pendingLog.empty())
+    {
         return false;
+    }
 
     outLog = std::move(m_pendingLog);
     m_pendingLog.clear();
@@ -77,10 +159,53 @@ bool FirstTurnController::ConsumePendingLog(std::wstring& outLog)
 bool FirstTurnController::ConsumeJustFinished()
 {
     if (!m_justFinished)
+    {
         return false;
+    }
 
     m_justFinished = false;
     return true;
+}
+
+bool FirstTurnController::UpdateIntroSequence(float dt, GameContext& gameContext, PieceDropAnimator& dropAnimator,
+                                              DiceBattleGame& gameLogic, TurnManager& turnManager,
+                                              GameLogManager& logManager, NetworkSyncCoordinator& syncCoordinator,
+                                              bool& hasClickedRollThisTurn)
+{
+    if (!dropAnimator.IsFinished())
+    {
+        dropAnimator.Update(dt);
+        if (dropAnimator.IsFinished())
+        {
+            syncCoordinator.SendHostWorldSync(gameContext, gameLogic);
+        }
+        return true;
+    }
+
+    if (!IsDone())
+    {
+        Update(dt, gameContext);
+
+        std::wstring pendingLog = {};
+        if (ConsumePendingLog(pendingLog))
+        {
+            logManager.AddLog(pendingLog);
+        }
+
+        if (ConsumeJustFinished())
+        {
+            const PlayerType firstPlayer = GetDecidedFirstPlayer();
+            gameLogic.SetFirstTurnPlayer(firstPlayer);
+            turnManager.Initialize(firstPlayer, gameLogic.GetCurrentTurnCount());
+            hasClickedRollThisTurn = false;
+
+            syncCoordinator.SendHostWorldSync(gameContext, gameLogic);
+            turnManager.TriggerNotice(L"GAME START", FirstTurnConstants::GAME_START_NOTICE_DURATION, &logManager);
+        }
+        return true;
+    }
+
+    return false;
 }
 
 void FirstTurnController::Start(GameContext& gameContext)
@@ -89,23 +214,27 @@ void FirstTurnController::Start(GameContext& gameContext)
     m_totalDuration = FirstTurnConstants::ROLL_DURATION;
     m_timer = m_totalDuration;
     m_hasReceivedResult = false;
-    m_decidedFirstPlayer = 0;
+    m_decidedFirstPlayer = FirstTurnConstants::PLAYER_ROLE_DRAW;
     m_justFinished = false;
 
-    m_p1Dice.SetEmissiveColor(Vector3::Zero);
-    m_p2Dice.SetEmissiveColor(Vector3::Zero);
+    m_p1Dice.SetEmissiveColor(DirectX::SimpleMath::Vector3::Zero);
+    m_p2Dice.SetEmissiveColor(DirectX::SimpleMath::Vector3::Zero);
 
-    m_p1TargetPos = Vector3(-2.2f, 2.2f, 0.0f);
-    m_p2TargetPos = Vector3(2.2f, 2.2f, 0.0f);
+    m_p1TargetPos =
+        DirectX::SimpleMath::Vector3(-FirstTurnConstants::DICE_OFFSET_X, FirstTurnConstants::DICE_TARGET_Y, 0.0f);
+    m_p2TargetPos =
+        DirectX::SimpleMath::Vector3(FirstTurnConstants::DICE_OFFSET_X, FirstTurnConstants::DICE_TARGET_Y, 0.0f);
 
-    m_p1StartPos = Vector3(-5.5f, 3.5f, -9.5f);
-    m_p2StartPos = Vector3(5.5f, 3.5f, 9.5f);
+    m_p1StartPos = DirectX::SimpleMath::Vector3(-FirstTurnConstants::THROW_START_X, FirstTurnConstants::THROW_START_Y,
+                                                -FirstTurnConstants::THROW_START_Z);
+    m_p2StartPos = DirectX::SimpleMath::Vector3(FirstTurnConstants::THROW_START_X, FirstTurnConstants::THROW_START_Y,
+                                                FirstTurnConstants::THROW_START_Z);
 
     m_p1Dice.SetPosition(m_p1StartPos);
     m_p2Dice.SetPosition(m_p2StartPos);
 
     static std::mt19937 rng(std::random_device{}());
-    std::uniform_int_distribution<int> dist(1, 6);
+    std::uniform_int_distribution<int> dist(FirstTurnConstants::MIN_DICE_FACE, FirstTurnConstants::MAX_DICE_FACE);
     m_myRollValue = dist(rng);
 
     SoundManager::GetInstance().PlaySE(SEType::DiceRoll);
@@ -122,267 +251,309 @@ void FirstTurnController::Start(GameContext& gameContext)
         {
             m_p2ResultRoll = dist(rng);
         }
-        m_decidedFirstPlayer = (m_p1ResultRoll > m_p2ResultRoll) ? 1 : 2;
+        m_decidedFirstPlayer =
+            (m_p1ResultRoll > m_p2ResultRoll) ? FirstTurnConstants::PLAYER_ROLE_P1 : FirstTurnConstants::PLAYER_ROLE_P2;
         m_hasReceivedResult = true;
+    }
+}
+
+void FirstTurnController::UpdateSpotlightAlpha(float dt)
+{
+    if (m_phase == Phase::Rolling || m_phase == Phase::WaitingServer)
+    {
+        m_spotlightAlpha = (std::min)(1.0f, m_spotlightAlpha + dt * FirstTurnConstants::SPOTLIGHT_FADE_IN_SPEED);
+    }
+    else if (m_phase == Phase::ShowingResult && m_timer < FirstTurnConstants::SPOTLIGHT_FADE_OUT_TIME &&
+             m_decidedFirstPlayer != FirstTurnConstants::PLAYER_ROLE_DRAW)
+    {
+        m_spotlightAlpha = (std::max)(0.0f, m_timer / FirstTurnConstants::SPOTLIGHT_FADE_OUT_TIME);
+    }
+}
+
+void FirstTurnController::UpdateRollingPhase(float dt, bool isPlayer2)
+{
+    m_timer -= dt;
+
+    if (m_timer > 0.0f)
+    {
+        const float t = 1.0f - (m_timer / m_totalDuration);
+
+        m_p1Dice.SetPosition(CalcThrowPos(m_p1StartPos, m_p1TargetPos, t));
+        m_p2Dice.SetPosition(CalcThrowPos(m_p2StartPos, m_p2TargetPos, t));
+
+        const DirectX::SimpleMath::Quaternion spin1 = DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(
+            dt * FirstTurnConstants::SPIN1_YAW, dt * FirstTurnConstants::SPIN1_PITCH,
+            dt * FirstTurnConstants::SPIN1_ROLL);
+        const DirectX::SimpleMath::Quaternion spin2 = DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(
+            dt * FirstTurnConstants::SPIN2_YAW, dt * FirstTurnConstants::SPIN2_PITCH,
+            dt * FirstTurnConstants::SPIN2_ROLL);
+
+        if (t < FirstTurnConstants::THROW_AIR_RATIO)
+        {
+            m_p1Dice.SetRotation(m_p1Dice.GetRotation() * spin1);
+            m_p2Dice.SetRotation(m_p2Dice.GetRotation() * spin2);
+        }
+        else
+        {
+            const float snapT = ((t - FirstTurnConstants::THROW_AIR_RATIO) / FirstTurnConstants::THROW_BOUNCE_RATIO) *
+                                FirstTurnConstants::THROW_SNAP_RATE;
+            const DirectX::SimpleMath::Quaternion myTargetRot = GetDiceFaceRotation(m_myRollValue);
+
+            if (isPlayer2)
+            {
+                m_p1Dice.SetRotation(m_p1Dice.GetRotation() * spin1);
+                m_p2Dice.SetRotation(
+                    DirectX::SimpleMath::Quaternion::Slerp(m_p2Dice.GetRotation(), myTargetRot, snapT));
+            }
+            else
+            {
+                m_p1Dice.SetRotation(
+                    DirectX::SimpleMath::Quaternion::Slerp(m_p1Dice.GetRotation(), myTargetRot, snapT));
+                m_p2Dice.SetRotation(m_p2Dice.GetRotation() * spin2);
+            }
+        }
+    }
+    else
+    {
+        m_p1Dice.SetPosition(m_p1TargetPos);
+        m_p2Dice.SetPosition(m_p2TargetPos);
+
+        if (isPlayer2)
+        {
+            m_p2Dice.SetRotation(GetDiceFaceRotation(m_myRollValue));
+        }
+        else
+        {
+            m_p1Dice.SetRotation(GetDiceFaceRotation(m_myRollValue));
+        }
+
+        SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_LAND);
+
+        m_timer = FirstTurnConstants::WAIT_TENSION_TIME;
+        m_phase = Phase::WaitingServer;
+    }
+}
+
+void FirstTurnController::UpdateWaitingServerPhase(float dt, GameContext& gameContext, bool isPlayer2)
+{
+    if (m_timer > 0.0f)
+    {
+        m_timer -= dt;
+    }
+
+    if (!m_hasReceivedResult || m_timer > 0.0f)
+    {
+        if (!m_hasReceivedResult)
+        {
+            const DirectX::SimpleMath::Quaternion waitSpin = DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(
+                dt * FirstTurnConstants::SPIN1_YAW, dt * FirstTurnConstants::SPIN1_PITCH,
+                dt * FirstTurnConstants::SPIN1_ROLL);
+            if (isPlayer2)
+            {
+                m_p1Dice.SetRotation(m_p1Dice.GetRotation() * waitSpin);
+            }
+            else
+            {
+                m_p2Dice.SetRotation(m_p2Dice.GetRotation() * waitSpin);
+            }
+        }
+        else
+        {
+            m_p1Dice.SetRotation(GetDiceFaceRotation(m_p1ResultRoll));
+            m_p2Dice.SetRotation(GetDiceFaceRotation(m_p2ResultRoll));
+        }
+        return;
+    }
+
+    m_p1Dice.SetRotation(GetDiceFaceRotation(m_p1ResultRoll));
+    m_p2Dice.SetRotation(GetDiceFaceRotation(m_p2ResultRoll));
+    m_timer = FirstTurnConstants::RESULT_DISPLAY_TIME;
+    m_phase = Phase::ShowingResult;
+
+    const DirectX::SimpleMath::Vector3 winnerEmissive(0.45f, 0.4f, 0.1f);
+    if (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_P1)
+    {
+        m_p1Dice.SetEmissiveColor(winnerEmissive);
+    }
+    else if (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_P2)
+    {
+        m_p2Dice.SetEmissiveColor(winnerEmissive);
+    }
+
+    wchar_t logBuf[FirstTurnConstants::LOG_BUFFER_SIZE] = {};
+    if (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_DRAW)
+    {
+        swprintf_s(logBuf, L"先攻決めダイス：【%d vs %d】引き分け！再ロールします", m_p1ResultRoll, m_p2ResultRoll);
+    }
+    else
+    {
+        const uint8_t myRole = gameContext.networkManager.IsConnected()
+                                   ? gameContext.networkManager.GetAssignedPlayerType()
+                                   : FirstTurnConstants::PLAYER_ROLE_P1;
+        const bool amIFirst = (m_decidedFirstPlayer == myRole);
+        swprintf_s(logBuf, L"先攻決め：青(%d) vs 赤(%d) -> %s", m_p1ResultRoll, m_p2ResultRoll,
+                   amIFirst ? L"あなたが先攻！" : L"あいてが先攻！");
+    }
+    m_pendingLog = logBuf;
+}
+
+void FirstTurnController::UpdateShowingResultPhase(float dt, GameContext& gameContext)
+{
+    m_timer -= dt;
+    if (m_timer <= 0.0f)
+    {
+        if (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_DRAW)
+        {
+            Start(gameContext);
+        }
+        else
+        {
+            m_spotlightAlpha = 0.0f;
+            m_phase = Phase::Done;
+            m_justFinished = true;
+        }
     }
 }
 
 void FirstTurnController::Update(float dt, GameContext& gameContext)
 {
     if (m_phase == Phase::Done)
+    {
         return;
-
-    bool isPlayer2 =
-        (gameContext.networkManager.IsConnected() && gameContext.networkManager.GetAssignedPlayerType() == 2);
-
-    // 暗転＆スポットライトのフェード制御
-    if (m_phase == Phase::Rolling || m_phase == Phase::WaitingServer)
-    {
-        m_spotlightAlpha = (std::min)(1.0f, m_spotlightAlpha + dt * FirstTurnConstants::SPOTLIGHT_FADE_IN_SPEED);
     }
-    else if (m_phase == Phase::ShowingResult && m_timer < FirstTurnConstants::SPOTLIGHT_FADE_OUT_TIME &&
-             m_decidedFirstPlayer != 0)
-    {
-        m_spotlightAlpha = (std::max)(0.0f, m_timer / FirstTurnConstants::SPOTLIGHT_FADE_OUT_TIME);
-    }
+
+    const bool isPlayer2 = (gameContext.networkManager.IsConnected() &&
+                            gameContext.networkManager.GetAssignedPlayerType() == FirstTurnConstants::PLAYER_ROLE_P2);
+
+    UpdateSpotlightAlpha(dt);
 
     if (m_phase == Phase::Rolling)
     {
-        m_timer -= dt;
-
-        if (m_timer > 0.0f)
-        {
-            float t = 1.0f - (m_timer / m_totalDuration);
-
-            auto CalcThrowPos = [](const Vector3& start, const Vector3& target, float progress) -> Vector3
-            {
-                if (progress < 0.60f)
-                {
-                    float airT = progress / 0.60f;
-                    Vector3 pos = Vector3::Lerp(start, target, airT);
-                    pos.y += std::sin(airT * XM_PI) * 4.5f;
-                    return pos;
-                }
-                else
-                {
-                    float bounceT = (progress - 0.60f) / 0.40f;
-                    Vector3 pos = target;
-                    pos.y += std::abs(std::sin(bounceT * XM_PI * 2.0f)) * (1.0f - bounceT) * 1.2f;
-                    return pos;
-                }
-            };
-
-            m_p1Dice.SetPosition(CalcThrowPos(m_p1StartPos, m_p1TargetPos, t));
-            m_p2Dice.SetPosition(CalcThrowPos(m_p2StartPos, m_p2TargetPos, t));
-
-            Quaternion spin1 = Quaternion::CreateFromYawPitchRoll(dt * 11.0f, dt * 9.0f, dt * 7.5f);
-            Quaternion spin2 = Quaternion::CreateFromYawPitchRoll(-dt * 10.5f, dt * 9.5f, -dt * 8.0f);
-
-            if (t < 0.60f)
-            {
-                m_p1Dice.SetRotation(m_p1Dice.GetRotation() * spin1);
-                m_p2Dice.SetRotation(m_p2Dice.GetRotation() * spin2);
-            }
-            else
-            {
-                float snapT = ((t - 0.60f) / 0.40f) * 0.35f;
-                Quaternion myTargetRot = GetDiceFaceRotation(m_myRollValue);
-
-                if (isPlayer2)
-                {
-                    m_p1Dice.SetRotation(m_p1Dice.GetRotation() * spin1);
-                    m_p2Dice.SetRotation(Quaternion::Slerp(m_p2Dice.GetRotation(), myTargetRot, snapT));
-                }
-                else
-                {
-                    m_p1Dice.SetRotation(Quaternion::Slerp(m_p1Dice.GetRotation(), myTargetRot, snapT));
-                    m_p2Dice.SetRotation(m_p2Dice.GetRotation() * spin2);
-                }
-            }
-        }
-        else
-        {
-            m_p1Dice.SetPosition(m_p1TargetPos);
-            m_p2Dice.SetPosition(m_p2TargetPos);
-
-            if (isPlayer2)
-                m_p2Dice.SetRotation(GetDiceFaceRotation(m_myRollValue));
-            else
-                m_p1Dice.SetRotation(GetDiceFaceRotation(m_myRollValue));
-
-            SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_LAND);
-
-            m_timer = FirstTurnConstants::WAIT_TENSION_TIME;
-            m_phase = Phase::WaitingServer;
-        }
+        UpdateRollingPhase(dt, isPlayer2);
     }
     else if (m_phase == Phase::WaitingServer)
     {
-        if (m_timer > 0.0f)
-        {
-            m_timer -= dt;
-        }
-
-        if (!m_hasReceivedResult || m_timer > 0.0f)
-        {
-            if (!m_hasReceivedResult)
-            {
-                Quaternion waitSpin = Quaternion::CreateFromYawPitchRoll(dt * 11.0f, dt * 9.0f, dt * 7.5f);
-                if (isPlayer2)
-                    m_p1Dice.SetRotation(m_p1Dice.GetRotation() * waitSpin);
-                else
-                    m_p2Dice.SetRotation(m_p2Dice.GetRotation() * waitSpin);
-            }
-            else
-            {
-                m_p1Dice.SetRotation(GetDiceFaceRotation(m_p1ResultRoll));
-                m_p2Dice.SetRotation(GetDiceFaceRotation(m_p2ResultRoll));
-            }
-            return;
-        }
-
-        m_p1Dice.SetRotation(GetDiceFaceRotation(m_p1ResultRoll));
-        m_p2Dice.SetRotation(GetDiceFaceRotation(m_p2ResultRoll));
-        m_timer = FirstTurnConstants::RESULT_DISPLAY_TIME;
-        m_phase = Phase::ShowingResult;
-
-        if (m_decidedFirstPlayer == 1)
-            m_p1Dice.SetEmissiveColor(Vector3(0.45f, 0.4f, 0.1f));
-        else if (m_decidedFirstPlayer == 2)
-            m_p2Dice.SetEmissiveColor(Vector3(0.45f, 0.4f, 0.1f));
-
-        wchar_t logBuf[128] = {};
-        if (m_decidedFirstPlayer == 0)
-        {
-            swprintf_s(logBuf, L"先攻決めダイス：【%d vs %d】引き分け！再ロールします", m_p1ResultRoll, m_p2ResultRoll);
-        }
-        else
-        {
-            uint8_t myRole =
-                gameContext.networkManager.IsConnected() ? gameContext.networkManager.GetAssignedPlayerType() : 1;
-            bool amIFirst = (m_decidedFirstPlayer == myRole);
-            swprintf_s(logBuf, L"先攻決め：青(%d) vs 赤(%d) -> %s", m_p1ResultRoll, m_p2ResultRoll,
-                       amIFirst ? L"あなたが先攻！" : L"あいてが先攻！");
-        }
-        m_pendingLog = logBuf;
+        UpdateWaitingServerPhase(dt, gameContext, isPlayer2);
     }
     else if (m_phase == Phase::ShowingResult)
     {
-        m_timer -= dt;
-        if (m_timer <= 0.0f)
-        {
-            if (m_decidedFirstPlayer == 0)
-            {
-                Start(gameContext);
-            }
-            else
-            {
-                m_spotlightAlpha = 0.0f;
-                m_phase = Phase::Done;
-                m_justFinished = true;
-            }
-        }
+        UpdateShowingResultPhase(dt, gameContext);
     }
 }
 
+void FirstTurnController::RenderScreenDim(ID3D11DeviceContext* context,
+                                          DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
+                                          DirectX::BasicEffect* colorEffect) const
+{
+    colorEffect->SetWorld(DirectX::SimpleMath::Matrix::Identity);
+    colorEffect->SetView(DirectX::SimpleMath::Matrix::Identity);
+    colorEffect->SetProjection(
+        DirectX::SimpleMath::Matrix::CreateOrthographicOffCenter(-1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f));
+    colorEffect->Apply(context);
+
+    colorBatch->Begin();
+    const DirectX::SimpleMath::Vector4 dimCol(0.0f, 0.0f, 0.0f,
+                                              FirstTurnConstants::SCREEN_DIM_ALPHA * m_spotlightAlpha);
+    const DirectX::VertexPositionColor v0(DirectX::SimpleMath::Vector3(-1.0f, -1.0f, 0.0f), dimCol);
+    const DirectX::VertexPositionColor v1(DirectX::SimpleMath::Vector3(-1.0f, 1.0f, 0.0f), dimCol);
+    const DirectX::VertexPositionColor v2(DirectX::SimpleMath::Vector3(1.0f, 1.0f, 0.0f), dimCol);
+    const DirectX::VertexPositionColor v3(DirectX::SimpleMath::Vector3(1.0f, -1.0f, 0.0f), dimCol);
+    colorBatch->DrawQuad(v0, v1, v2, v3);
+    colorBatch->End();
+}
+
+void FirstTurnController::RenderWinnerSpotlight(ID3D11DeviceContext* context, DirectX::CommonStates& states,
+                                                DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
+                                                DirectX::BasicEffect* colorEffect,
+                                                const DirectX::SimpleMath::Matrix& view,
+                                                const DirectX::SimpleMath::Matrix& proj) const
+{
+    if (m_phase != Phase::ShowingResult || m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_DRAW)
+    {
+        return;
+    }
+
+    colorEffect->SetWorld(DirectX::SimpleMath::Matrix::Identity);
+    colorEffect->SetView(view);
+    colorEffect->SetProjection(proj);
+    context->OMSetBlendState(states.Additive(), nullptr, 0xFFFFFFFF);
+    colorEffect->Apply(context);
+
+    const DirectX::SimpleMath::Vector3 centerPos =
+        (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_P1) ? m_p1TargetPos : m_p2TargetPos;
+    const DirectX::SimpleMath::Vector4 tintColor = (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_P1)
+                                                       ? DirectX::SimpleMath::Vector4(0.85f, 0.93f, 1.0f, 1.0f)
+                                                       : DirectX::SimpleMath::Vector4(1.0f, 0.88f, 0.80f, 1.0f);
+
+    const int segments = FirstTurnConstants::SPOTLIGHT_SEGMENTS;
+    const float topY = FirstTurnConstants::SPOTLIGHT_TOP_Y;
+    const float botY = FirstTurnConstants::SPOTLIGHT_BOT_Y;
+    const float topRadius = FirstTurnConstants::SPOTLIGHT_TOP_RADIUS;
+    const float botRadius = FirstTurnConstants::SPOTLIGHT_BOT_RADIUS;
+
+    const DirectX::SimpleMath::Vector3 topCenter(centerPos.x, topY, centerPos.z);
+    const DirectX::SimpleMath::Vector3 botCenter(centerPos.x, botY, centerPos.z);
+
+    const DirectX::SimpleMath::Vector4 topCol(tintColor.x, tintColor.y, tintColor.z,
+                                              FirstTurnConstants::SPOTLIGHT_TOP_ALPHA * m_spotlightAlpha);
+    const DirectX::SimpleMath::Vector4 edgeCol(tintColor.x, tintColor.y, tintColor.z, 0.0f);
+    const DirectX::SimpleMath::Vector4 floorCenterCol(tintColor.x, tintColor.y, tintColor.z,
+                                                      FirstTurnConstants::SPOTLIGHT_FLOOR_ALPHA * m_spotlightAlpha);
+
+    colorBatch->Begin();
+    for (int i = 0; i < segments; ++i)
+    {
+        const float a0 = (DirectX::XM_2PI * i) / segments;
+        const float a1 = (DirectX::XM_2PI * (i + 1)) / segments;
+
+        const DirectX::SimpleMath::Vector3 t0(topCenter.x + std::cos(a0) * topRadius, topY,
+                                              topCenter.z + std::sin(a0) * topRadius);
+        const DirectX::SimpleMath::Vector3 t1(topCenter.x + std::cos(a1) * topRadius, topY,
+                                              topCenter.z + std::sin(a1) * topRadius);
+        const DirectX::SimpleMath::Vector3 b0(botCenter.x + std::cos(a0) * botRadius, botY,
+                                              botCenter.z + std::sin(a0) * botRadius);
+        const DirectX::SimpleMath::Vector3 b1(botCenter.x + std::cos(a1) * botRadius, botY,
+                                              botCenter.z + std::sin(a1) * botRadius);
+
+        colorBatch->DrawQuad(DirectX::VertexPositionColor(t0, topCol), DirectX::VertexPositionColor(t1, topCol),
+                             DirectX::VertexPositionColor(b1, edgeCol), DirectX::VertexPositionColor(b0, edgeCol));
+        colorBatch->DrawTriangle(DirectX::VertexPositionColor(botCenter, floorCenterCol),
+                                 DirectX::VertexPositionColor(b0, edgeCol), DirectX::VertexPositionColor(b1, edgeCol));
+    }
+    colorBatch->End();
+}
+
 void FirstTurnController::Render3D(ID3D11DeviceContext* context, DirectX::CommonStates& states,
-                                   DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch, DirectX::BasicEffect* colorEffect,
-                                   const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj)
+                                   DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
+                                   DirectX::BasicEffect* colorEffect, const DirectX::SimpleMath::Matrix& view,
+                                   const DirectX::SimpleMath::Matrix& proj)
 {
     if (m_phase == Phase::Done)
-        return;
-
-    if (m_spotlightAlpha > 0.001f && colorBatch && colorEffect)
     {
-        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        return;
+    }
+
+    if (m_spotlightAlpha > FirstTurnConstants::ALPHA_EPSILON && colorBatch && colorEffect)
+    {
+        Microsoft::WRL::ComPtr<ID3D11Device> device = nullptr;
         context->GetDevice(device.GetAddressOf());
         if (device)
         {
-            void const* colorByteCode = nullptr;
+            const void* colorByteCode = nullptr;
             size_t colorByteCodeLength = 0;
             colorEffect->GetVertexShaderBytecode(&colorByteCode, &colorByteCodeLength);
-            Microsoft::WRL::ComPtr<ID3D11InputLayout> colorInputLayout;
-            device->CreateInputLayout(VertexPositionColor::InputElements, VertexPositionColor::InputElementCount,
-                                      colorByteCode, colorByteCodeLength, colorInputLayout.GetAddressOf());
+            Microsoft::WRL::ComPtr<ID3D11InputLayout> colorInputLayout = nullptr;
+            device->CreateInputLayout(DirectX::VertexPositionColor::InputElements,
+                                      DirectX::VertexPositionColor::InputElementCount, colorByteCode,
+                                      colorByteCodeLength, colorInputLayout.GetAddressOf());
 
             context->IASetInputLayout(colorInputLayout.Get());
             context->RSSetState(states.CullNone());
             context->OMSetDepthStencilState(states.DepthNone(), 0);
             context->OMSetBlendState(states.AlphaBlend(), nullptr, 0xFFFFFFFF);
 
-            // 1. 画面全体を2Dで一括暗転
-            colorEffect->SetWorld(Matrix::Identity);
-            colorEffect->SetView(Matrix::Identity);
-            colorEffect->SetProjection(Matrix::CreateOrthographicOffCenter(-1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f));
-            colorEffect->Apply(context);
-
-            colorBatch->Begin();
-            {
-                Vector4 dimCol(0.0f, 0.0f, 0.0f, 0.68f * m_spotlightAlpha);
-                VertexPositionColor v0(Vector3(-1.0f, -1.0f, 0.0f), dimCol);
-                VertexPositionColor v1(Vector3(-1.0f, 1.0f, 0.0f), dimCol);
-                VertexPositionColor v2(Vector3(1.0f, 1.0f, 0.0f), dimCol);
-                VertexPositionColor v3(Vector3(1.0f, -1.0f, 0.0f), dimCol);
-                colorBatch->DrawQuad(v0, v1, v2, v3);
-            }
-            colorBatch->End();
-
-            // 2. 勝敗確定後、勝った（先攻になった）方だけに3Dピンスポットライトを照射
-            if (m_phase == Phase::ShowingResult && m_decidedFirstPlayer != 0)
-            {
-                colorEffect->SetWorld(Matrix::Identity);
-                colorEffect->SetView(view);
-                colorEffect->SetProjection(proj);
-                context->OMSetBlendState(states.Additive(), nullptr, 0xFFFFFFFF);
-                colorEffect->Apply(context);
-
-                auto DrawSingleSpot = [&](const Vector3& centerPos, const Vector4& tintColor)
-                {
-                    const int segments = 32;
-                    float topY = 14.0f;
-                    float botY = 1.2f;
-                    float topRadius = 0.45f;
-                    float botRadius = 2.6f;
-
-                    Vector3 topCenter(centerPos.x, topY, centerPos.z);
-                    Vector3 botCenter(centerPos.x, botY, centerPos.z);
-
-                    Vector4 topCol(tintColor.x, tintColor.y, tintColor.z, 0.45f * m_spotlightAlpha);
-                    Vector4 edgeCol(tintColor.x, tintColor.y, tintColor.z, 0.0f);
-                    Vector4 floorCenterCol(tintColor.x, tintColor.y, tintColor.z, 0.65f * m_spotlightAlpha);
-
-                    for (int i = 0; i < segments; ++i)
-                    {
-                        float a0 = (XM_2PI * i) / segments;
-                        float a1 = (XM_2PI * (i + 1)) / segments;
-
-                        Vector3 t0(topCenter.x + std::cos(a0) * topRadius, topY,
-                                   topCenter.z + std::sin(a0) * topRadius);
-                        Vector3 t1(topCenter.x + std::cos(a1) * topRadius, topY,
-                                   topCenter.z + std::sin(a1) * topRadius);
-                        Vector3 b0(botCenter.x + std::cos(a0) * botRadius, botY,
-                                   botCenter.z + std::sin(a0) * botRadius);
-                        Vector3 b1(botCenter.x + std::cos(a1) * botRadius, botY,
-                                   botCenter.z + std::sin(a1) * botRadius);
-
-                        colorBatch->DrawQuad(VertexPositionColor(t0, topCol), VertexPositionColor(t1, topCol),
-                                             VertexPositionColor(b1, edgeCol), VertexPositionColor(b0, edgeCol));
-                        colorBatch->DrawTriangle(VertexPositionColor(botCenter, floorCenterCol),
-                                                 VertexPositionColor(b0, edgeCol), VertexPositionColor(b1, edgeCol));
-                    }
-                };
-
-                colorBatch->Begin();
-                if (m_decidedFirstPlayer == 1)
-                {
-                    DrawSingleSpot(m_p1TargetPos, Vector4(0.85f, 0.93f, 1.0f, 1.0f));
-                }
-                else if (m_decidedFirstPlayer == 2)
-                {
-                    DrawSingleSpot(m_p2TargetPos, Vector4(1.0f, 0.88f, 0.80f, 1.0f));
-                }
-                colorBatch->End();
-            }
+            RenderScreenDim(context, colorBatch, colorEffect);
+            RenderWinnerSpotlight(context, states, colorBatch, colorEffect, view, proj);
 
             context->OMSetBlendState(states.Opaque(), nullptr, 0xFFFFFFFF);
             context->OMSetDepthStencilState(states.DepthDefault(), 0);
@@ -397,27 +568,33 @@ void FirstTurnController::Render3D(ID3D11DeviceContext* context, DirectX::Common
 void FirstTurnController::Render2D(GameContext& gameContext, float screenWidth)
 {
     if (m_phase == Phase::Done)
+    {
         return;
+    }
 
-    wchar_t msgBuf[128] = {};
+    wchar_t msgBuf[FirstTurnConstants::LOG_BUFFER_SIZE] = {};
     if (m_phase == Phase::Rolling || m_phase == Phase::WaitingServer)
     {
         swprintf_s(msgBuf, L"【先攻・後攻決定ダイスロール中...】");
     }
     else if (m_phase == Phase::ShowingResult)
     {
-        if (m_decidedFirstPlayer == 0)
+        if (m_decidedFirstPlayer == FirstTurnConstants::PLAYER_ROLE_DRAW)
         {
             swprintf_s(msgBuf, L"青:%d vs 赤:%d 【引き分け！再ロール】", m_p1ResultRoll, m_p2ResultRoll);
         }
         else
         {
-            uint8_t myRole =
-                gameContext.networkManager.IsConnected() ? gameContext.networkManager.GetAssignedPlayerType() : 1;
-            bool amIFirst = (m_decidedFirstPlayer == myRole);
+            const uint8_t myRole = gameContext.networkManager.IsConnected()
+                                       ? gameContext.networkManager.GetAssignedPlayerType()
+                                       : FirstTurnConstants::PLAYER_ROLE_P1;
+            const bool amIFirst = (m_decidedFirstPlayer == myRole);
             swprintf_s(msgBuf, L"青:%d vs 赤:%d  ->  %s", m_p1ResultRoll, m_p2ResultRoll,
                        amIFirst ? L"【あなたが先攻！】" : L"【あいてが先攻！】");
         }
     }
-    gameContext.debugRenderer.DrawText({screenWidth * 0.5f - 160.0f, 30.0f}, Vector4(1.0f, 0.9f, 0.2f, 1.0f), msgBuf);
+    gameContext.debugRenderer.DrawText(
+        {screenWidth * FirstTurnConstants::HALF_SCALE - FirstTurnConstants::BANNER_TEXT_OFFSET_X,
+         FirstTurnConstants::BANNER_TEXT_Y},
+        DirectX::SimpleMath::Vector4(1.0f, 0.9f, 0.2f, 1.0f), msgBuf);
 }

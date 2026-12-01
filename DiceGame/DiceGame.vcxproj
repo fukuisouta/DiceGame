@@ -73,15 +73,19 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
+    <ExternalIncludePath>$(SolutionDir)packages\nlohmann.json.3.12.0\build\native\include;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
+    <ExternalIncludePath>$(SolutionDir)packages\nlohmann.json.3.12.0\build\native\include;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>false</LinkIncremental>
+    <ExternalIncludePath>$(SolutionDir)packages\nlohmann.json.3.12.0\build\native\include;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
+    <ExternalIncludePath>$(SolutionDir)packages\nlohmann.json.3.12.0\build\native\include;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -96,6 +100,7 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -118,6 +123,7 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -143,6 +149,7 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -170,6 +177,7 @@
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <GuardEHContMetadata>true</GuardEHContMetadata>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -193,7 +201,7 @@
     <ClInclude Include="DirectXTK_Utilities\DebugDraw.h" />
     <ClInclude Include="DQN\SimpleDQN.h" />
     <ClInclude Include="Framework\SoundManager.h" />
-    <ClInclude Include="GifTexture.h" />
+    <ClInclude Include="Framework\GifTexture.h" />
     <ClInclude Include="Network\DiceGameNetworkManager.h" />
     <ClInclude Include="Network\NetworkLobbyUI.h" />
     <ClInclude Include="Framework\NetworkManager.h" />
@@ -233,6 +241,8 @@
     <ClInclude Include="Scene\BaseScene\BaseScene.h" />
     <ClInclude Include="Scene\EditorScene\EditorSceneRenderer.h" />
     <ClInclude Include="Scene\GamePlayScene\Base\AdvanceGamePlayScene.h" />
+    <ClInclude Include="Scene\GamePlayScene\Base\AdvanceModeCoordinator.h" />
+    <ClInclude Include="Scene\GamePlayScene\Base\OriginalModeCoordinator.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraController.h" />
     <ClInclude Include="Scene\GamePlayScene\env\CameraManager.h" />
     <ClInclude Include="Scene\GamePlayScene\System\FirstTurnController.h" />
@@ -276,8 +286,10 @@
     <ClCompile Include="Dice\KnockbackDice.cpp" />
     <ClCompile Include="Dice\StepDice.cpp" />
     <ClCompile Include="DirectXTK_Utilities\DebugDraw.cpp" />
+    <ClCompile Include="Framework\SceneSerializer.cpp" />
     <ClCompile Include="Framework\SoundManager.cpp" />
-    <ClCompile Include="GifTexture.cpp" />
+    <ClCompile Include="Framework\GifTexture.cpp" />
+    <ClCompile Include="Network\DiceGameNetworkManager.cpp" />
     <ClCompile Include="Network\NetworkLobbyUI.cpp" />
     <ClCompile Include="Framework\NetworkManager.cpp" />
     <ClCompile Include="Network\NetworkUI.cpp" />
@@ -348,6 +360,8 @@
     <ClCompile Include="Scene\BaseScene\BaseScene.cpp" />
     <ClCompile Include="Scene\EditorScene\EditorSceneRenderer.cpp" />
     <ClCompile Include="Scene\GamePlayScene\Base\AdvanceGamePlayScene.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\Base\AdvanceModeCoordinator.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\Base\OriginalModeCoordinator.cpp" />
     <ClCompile Include="Scene\GamePlayScene\env\CameraManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\DiceBattleAI.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\DiceBattleGame.cpp" />
@@ -369,6 +383,7 @@
     <ClCompile Include="Scene\GamePlayScene\System\PieceMovementController.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\SkillManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\TurnManager.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\UI\PieceDropAnimator.cpp" />
     <ClCompile Include="Scene\Lobby\LobbyScene.cpp" />
     <ClCompile Include="Scene\ModelTestScene\ModelTestScene.cpp" />
     <ClCompile Include="Scene\Lobby\MultiSearchScene\MultiSearchScene.cpp" />

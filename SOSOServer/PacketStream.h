@@ -1,3 +1,8 @@
+//--------------------------------------------------------------------------------------
+// File: PacketStream.h
+// 作成者: 福井爽太
+// 概要: バイト配列から安全に各種データ型を読み出す汎用デシリアライザークラス
+//--------------------------------------------------------------------------------------
 #pragma once
 
 #include <vector>
@@ -10,16 +15,14 @@ class PacketDataReader
 public:
     // コンストラクタ
     // 引数 buffer: 解析対象のバイナリバッファ参照
-    explicit PacketDataReader(const std::vector<uint8_t>& buffer)
-        : m_buffer(buffer), m_offset(0)
-    {}
+    explicit PacketDataReader(const std::vector<uint8_t>& buffer) : m_buffer(buffer), m_offset(0) {}
 
     // 基本データ型を1つ読み進めて取得するテンプレート関数
     // 戻り値: 読み出した値
     template <typename T>
     T Read()
     {
-        T value{};
+        T value = {};
         if (m_offset + sizeof(T) <= m_buffer.size())
         {
             std::memcpy(&value, &m_buffer[m_offset], sizeof(T));

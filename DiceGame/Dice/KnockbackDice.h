@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: KnockbackDice.h
+// 作成者: 福井爽太
+// 概要: 撃破時にダイスが弾き飛ばされる吹っ飛び演出を制御するクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include "Dice.h"
 
@@ -35,6 +40,14 @@ public:
     {
         return m_isActive;
     }
+
+private:
+    // 攻撃者から被弾者への水平方向単位ベクトルを算出する
+    DirectX::SimpleMath::Vector3 ComputeKnockbackDirection(const DirectX::SimpleMath::Vector3& attackerPos,
+                                                           const DirectX::SimpleMath::Vector3& victimPos) const;
+
+    // 吹っ飛び中の回転姿勢を更新する
+    void UpdateKnockbackRotation(float dt);
 
 private:
     DirectX::SimpleMath::Vector3 m_knockbackVelocity = DirectX::SimpleMath::Vector3::Zero;

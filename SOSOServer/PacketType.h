@@ -1,5 +1,22 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: PacketType.h
+// 作成者: 福井爽太
+// 概要: サーバー・クライアント間のTCP通信で使用するパケット種別およびバイナリ構造体定義
+//--------------------------------------------------------------------------------------
+#pragma once
+
+#include <cstddef>
 #include <cstdint>
+
+// パケットプロトコル用定数定義
+namespace PacketProtocolConstants
+{
+    constexpr size_t PLAYER_NAME_BUFFER_SIZE = 32; // プレイヤー名文字列バッファサイズ（終端文字含む）
+    constexpr size_t ROOM_PASSWORD_BUFFER_SIZE = 4; // ルームパスワードバッファサイズ（数字3桁 + '\0'）
+    constexpr size_t MAX_LISTED_ROOMS = 16;         // 一度に送信可能な募集中ルーム一覧の最大件数
+}
+
+constexpr size_t MAX_LISTED_ROOMS = PacketProtocolConstants::MAX_LISTED_ROOMS;
 
 enum class PacketType : uint16_t
 {
@@ -30,76 +47,74 @@ enum class PacketType : uint16_t
 #pragma pack(push, 1)
 struct PacketHeader
 {
-    uint16_t size;
-    uint16_t packetType;
+    uint16_t size = 0;       // パケット全体のバイトサイズ
+    uint16_t packetType = 0; // パケット識別子
 };
 
 struct MsgMatchStart
 {
-    PacketHeader header;
-    uint8_t assignedPlayerType; // 1 = Player1(Host), 2 = Player2(Guest)
-    uint8_t gameMode;           // 0 = Original, 1 = Advance
-    char opponentName[32];      // 対戦相手のプレイヤー名
+    PacketHeader header = {};                                                  // パケットヘッダ
+    uint8_t assignedPlayerType = 0;                                            // 1 = Player1(Host), 2 = Player2(Guest)
+    uint8_t gameMode = 0;                                                      // 0 = Original, 1 = Advance
+    char opponentName[PacketProtocolConstants::PLAYER_NAME_BUFFER_SIZE] = {};  // 対戦相手のプレイヤー名
 };
 
 struct MsgFirstTurnRoll
 {
-    PacketHeader header;
-    int32_t rollValue;
+    PacketHeader header = {}; // パケットヘッダ
+    int32_t rollValue = 0;    // 先攻決めダイスの出目
 };
 
 struct MsgFirstTurnResult
 {
-    PacketHeader header;
-    int32_t p1Roll;
-    int32_t p2Roll;
-    uint8_t firstPlayer;
+    PacketHeader header = {}; // パケットヘッダ
+    int32_t p1Roll = 0;       // Player1の出目
+    int32_t p2Roll = 0;       // Player2の出目
+    uint8_t firstPlayer = 0;  // 先攻プレイヤー番号
 };
 
 struct MsgCreateRoom
 {
-    PacketHeader header;
-    uint8_t gameMode;     // 0 = Original, 1 = Advance
-    uint8_t isPrivate;    // 0 = フリー, 1 = プライベート(3桁PW)
-    char password[4];     // 数字3桁 + '\0'
-    char hostName[32];    // ホストのプレイヤー名
+    PacketHeader header = {};                                                  // パケットヘッダ
+    uint8_t gameMode = 0;                                                      // 0 = Original, 1 = Advance
+    uint8_t isPrivate = 0;                                                     // 0 = フリー, 1 = プライベート(3桁PW)
+    char password[PacketProtocolConstants::ROOM_PASSWORD_BUFFER_SIZE] = {};    // 数字3桁 + '\0'
+    char hostName[PacketProtocolConstants::PLAYER_NAME_BUFFER_SIZE] = {};      // ホストのプレイヤー名
 };
 
 struct MsgRoomCreated
 {
-    PacketHeader header;
-    uint32_t roomId;
+    PacketHeader header = {}; // パケットヘッダ
+    uint32_t roomId = 0;      // 発行されたルームID
 };
 
 struct RoomSummaryInfo
 {
-    uint32_t roomId;
-    uint8_t gameMode;     // 0 = Original, 1 = Advance
-    uint8_t isPrivate;    // 0 = フリー, 1 = プライベート
-    char hostName[32];
+    uint32_t roomId = 0;                                                       // ルームID
+    uint8_t gameMode = 0;                                                      // 0 = Original, 1 = Advance
+    uint8_t isPrivate = 0;                                                     // 0 = フリー, 1 = プライベート
+    char hostName[PacketProtocolConstants::PLAYER_NAME_BUFFER_SIZE] = {};      // ホストのプレイヤー名
 };
-
-constexpr size_t MAX_LISTED_ROOMS = 16;
 
 struct MsgRoomList
 {
-    PacketHeader header;
-    uint8_t roomCount;
-    RoomSummaryInfo rooms[MAX_LISTED_ROOMS];
+    PacketHeader header = {};                                                  // パケットヘッダ
+    uint8_t roomCount = 0;                                                     // 有効なルーム件数
+    RoomSummaryInfo rooms[PacketProtocolConstants::MAX_LISTED_ROOMS] = {};     // 募集中ルーム一覧配列
 };
 
 struct MsgJoinRoom
 {
-    PacketHeader header;
-    uint32_t roomId;
-    char password[4];     // 数字3桁 + '\0'
-    char guestName[32];   // 参加者のプレイヤー名
+    PacketHeader header = {};                                                  // パケットヘッダ
+    uint32_t roomId = 0;                                                       // 参加希望ルームID
+    char password[PacketProtocolConstants::ROOM_PASSWORD_BUFFER_SIZE] = {};    // 数字3桁 + '\0'
+    char guestName[PacketProtocolConstants::PLAYER_NAME_BUFFER_SIZE] = {};     // 参加者のプレイヤー名
 };
 
 struct MsgJoinRoomResult
 {
-    PacketHeader header;
-    uint8_t success;      // 1 = 成功, 0 = 失敗
-    uint8_t reason;       // 0 = OK, 1 = ルームが存在しない/満員, 2 = パスワード不一致
+    PacketHeader header = {}; // パケットヘッダ
+    uint8_t success = 0;      // 1 = 成功, 0 = 失敗
+    uint8_t reason = 0;       // 0 = OK, 1 = ルームが存在しない/満員, 2 = パスワード不一致
 };
 #pragma pack(pop)

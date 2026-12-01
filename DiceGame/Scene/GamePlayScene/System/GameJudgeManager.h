@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: GameJudgeManager.h
+// 作成者: 福井爽太
+// 概要: 勝敗判定・結果ログ出力・ゲーム終了時のリザルトダイアログ操作および描画を制御するマネージャークラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <memory>
 #include <wrl/client.h>
@@ -66,11 +71,22 @@ public:
         return m_resultState != ResultState::None;
     }
 
-    // 操作更新関数
+    // ダイアログのマウス・キーボード選択操作を更新する関数
     Action Update(const DirectX::Mouse::State& mouseState, const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker);
 
-    // 描画関数
+    // デバッグ用強制勝敗ショートカット（Ctrl + W / M）を処理する関数
+    bool HandleDebugShortcuts(const DirectX::Keyboard::State& kbState,
+                              const DirectX::Keyboard::KeyboardStateTracker& kbTracker);
+
+    // 決着済みならダイアログ操作を更新し、未決着ならアニメーション完了時に勝敗を評価する関数
+    bool EvaluateOrUpdate(const DiceBattleGame& gameLogic, PlayerType myPlayerType, bool isAnimating,
+                          const DirectX::Mouse::State& mouseState,
+                          const DirectX::Mouse::ButtonStateTracker& mouseTracker,
+                          const DirectX::Keyboard::KeyboardStateTracker& kbTracker, GameLogManager* logManager,
+                          Action& outAction);
+
+    // 決着時ダイアログ（暗転背景・ウィンドウ・ボタン・結果文字）を描画する関数
     void Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 float screenWidth, float screenHeight);
 
@@ -85,6 +101,19 @@ public:
     }
 
 private:
+    // 試合決着時の陣地集計ログおよび勝敗結果ログを出力する関数
+    void LogGameResult(const DiceBattleGame& gameLogic, GameLogManager* logManager) const;
+
+    // 2D矩形ポリゴンをプリミティブバッチへ追加するヘルパー関数
+    void DrawQuad2D(float x, float y, float w, float h, const DirectX::SimpleMath::Vector4& color);
+
+    // 暗転背景・ダイアログ枠・RETRY/TITLEボタン矩形を描画しボタン判定矩形を更新する関数
+    void RenderDialogBoxes(float screenWidth, float screenHeight, float dialogX, float dialogY);
+
+    // 勝敗タイトルおよびRETRY/TITLEボタンラベル文字列を描画する関数
+    void RenderDialogText(Imase::DebugRenderer& debugRenderer, float dialogX, float dialogY) const;
+
+private:
     ResultState m_resultState = ResultState::None;   // 現在の勝敗状態
     int m_selectIndex = JudgeConstants::INDEX_RETRY; // 選択インデックス
 
@@ -93,7 +122,7 @@ private:
     bool m_isRetryHovered = false;         // RETRYボタンホバーフラグ
     bool m_isTitleHovered = false;         // TITLEボタンホバーフラグ
 
-    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch;
-    std::unique_ptr<DirectX::BasicEffect> m_colorEffect;
-    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_colorInputLayout;
+    std::unique_ptr<DirectX::PrimitiveBatch<DirectX::VertexPositionColor>> m_colorPrimitiveBatch = nullptr;
+    std::unique_ptr<DirectX::BasicEffect> m_colorEffect = nullptr;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_colorInputLayout = nullptr;
 };

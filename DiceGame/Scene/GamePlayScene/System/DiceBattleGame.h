@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: DiceBattleGame.h
+// 作成者: 福井爽太
+// 概要: ダイスバトルのゲームルール・状態遷移・戦闘解決・勝敗判定・全コマ管理を行うメインモデルクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <d3d11.h>
 #include <SimpleMath.h>
@@ -8,6 +13,7 @@
 #include <unordered_map>
 #include <functional>
 #include <algorithm>
+#include <string>
 #include <CommonStates.h>
 #include "Dice/Dice.h"
 #include "Dice/StepDice.h"
@@ -19,12 +25,22 @@ namespace DiceBattleConstants
     constexpr int DEFAULT_BOARD_WIDTH = 9;             // 盤面の横幅マス数
     constexpr int DEFAULT_BOARD_HEIGHT = 9;            // 盤面の縦幅マス数
     constexpr int MAX_TURNS = 20;                      // 1ゲームの最大手数（先手・後手の両方が動かしきって1手）
+    constexpr size_t MAX_SYNC_PIECES = 10;             // 同期パケットに格納する最大コマ数
+    constexpr int MIN_STEP_VALUE = 1;                  // 歩数ダイス最小出目
+    constexpr int MAX_STEP_VALUE = 3;                  // 歩数ダイス最大出目
+    constexpr int DEFAULT_DICE_FACE = 1;               // フォールバック用標準出目
     constexpr float ROTATION_SPEED = 5.0f;             // サイコロ転がり回転補間スピード
     constexpr float ROLL_ANIM_DURATION = 1.0f;         // 出目決定ダイス投入アニメーション時間（秒）
     constexpr float CELL_SIZE = 2.0f;                  // 1マスのワールドサイズ
+    constexpr float HALF_SCALE = 0.5f;                 // 中心基準座標算出用の半分係数
+    constexpr float PIECE_WORLD_Y = 1.0f;              // 盤面上のコマ基準Y座標
+    constexpr float STEP_DICE_EDGE_OFFSET_X = 3.0f;    // 盤面端からの歩数ダイス配置Xオフセット
+    constexpr float STEP_DICE_THROW_OFFSET_Z = 8.0f;   // 歩数ダイス投擲開始時のZオフセット
+    constexpr float STEP_DICE_HIDDEN_Y = -10.0f;       // 初期待機時の歩数ダイス隠蔽Y座標
     constexpr float STEP_DICE_THROW_ARC_HEIGHT = 3.5f; // ダイス投入時の放物線高さ
     constexpr float DICE_SE_VOLUME_NORMAL = 2.0f;      // 通常ダイス音量
     constexpr float DICE_SE_VOLUME_LAND = 5.0f;        // 着地ダイス音量
+    constexpr float SELECT_PULSE_SPEED = 6.0f;         // 選択中コマ発光明滅速度
 }
 
 // クォータニオン回転姿勢から上面の出目（1〜6）を判別する関数
@@ -55,11 +71,11 @@ enum class PieceType
 // 盤面上のコマ構造体
 struct BoardPiece
 {
-    PlayerType owner;                   // 所有プレイヤー
-    PieceType type;                     // コマ種別
-    int gridX;                          // 格子X座標
-    int gridY;                          // 格子Y座標
-    std::shared_ptr<Dice> diceInstance; // 3Dダイスモデルインスタンス参照
+    PlayerType owner = PlayerType::Player1;       // 所有プレイヤー
+    PieceType type = PieceType::Pawn;             // コマ種別
+    int gridX = 0;                                // 格子X座標
+    int gridY = 0;                                // 格子Y座標
+    std::shared_ptr<Dice> diceInstance = nullptr; // 3Dダイスモデルインスタンス参照
 
     bool isActive = true; // 生存フラグ
     int initialX = 0;     // 初期配置X座標
@@ -92,18 +108,29 @@ public:
     DiceBattleGame() = default;
     ~DiceBattleGame() = default;
 
+    // コマ撃破時の演出コールバックを設定する関数
     void SetOnPieceDefeatedCallback(DefeatedCallback cb)
     {
         m_onPieceDefeated = cb;
     }
 
+    // 盤面・歩数ダイス・双方の初期配置コマを初期化する関数
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
+
+    // 毎フレームの歩数ダイス投擲および盤面コマ移動アニメーションを更新する関数
     void Update(float dt);
+
+    // 歩数ダイスおよび盤面上の全生存コマを3D描画する関数
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
                 const DirectX::SimpleMath::Matrix& proj);
 
+    // 歩数ダイスの振出アニメーションを開始する関数
     void StartTurn();
+
+    // 指定した固定歩数で歩数ダイス振出を開始する関数
     void StartTurnWithSteps(int fixedSteps);
+
+    // アニメーションを省略して即座にダイス出目と歩数を確定させる関数
     void SetDiceResultImmediately(int steps);
 
     int GetTargetFixedSteps() const
@@ -125,7 +152,9 @@ public:
         for (auto& piece : m_pieces)
         {
             if (!piece.isActive)
+            {
                 continue;
+            }
             if (piece.rotProgress < 1.0f)
             {
                 piece.rotProgress = 1.0f;
@@ -138,11 +167,16 @@ public:
         }
     }
 
+    // 現在の盤面状態からネットワーク同期用パケットを構築する関数
     void BuildWorldSyncPacket(MsgWorldSync& outPacket) const;
+
+    // ホストから受信した同期パケットの盤面状態をローカルへ反映する関数
     void ApplyWorldSyncFromHost(const MsgWorldSync& syncData);
 
+    // 指定マスのコマを隣接マスへ移動し、戦闘・塗り・ターン進行を処理する関数
     bool MovePiece(int fromX, int fromY, int toX, int toY);
 
+    // 残り歩数を破棄して強制的に手番を終了させる関数
     void ForceEndTurn()
     {
         m_remainingSteps = 0;
@@ -172,7 +206,7 @@ public:
 
     bool IsPlayerShielded(PlayerType player) const
     {
-        auto it = m_isShielded.find(player);
+        const auto it = m_isShielded.find(player);
         return (it != m_isShielded.end()) ? it->second : false;
     }
 
@@ -186,7 +220,10 @@ public:
         m_isAdvanceMode = isAdvance;
     }
 
+    // 指定プレイヤーに撃破済みの一般コマが存在するかを返す関数
     bool HasDeadPiece(PlayerType player) const;
+
+    // 指定プレイヤーの撃破済み一般コマを空きマスへ蘇生させる関数
     bool RevivePieceAt(PlayerType player, int targetX, int targetY);
 
     const StepDice* GetStepDiceInstance() const
@@ -194,14 +231,19 @@ public:
         return &m_stepDice;
     }
 
+    // 移動または落下アニメーション中のコマが存在するかを返す関数
     bool IsAnyPieceMoving() const
     {
         for (const auto& piece : m_pieces)
         {
             if (!piece.isActive)
+            {
                 continue;
+            }
             if (piece.rotProgress < 1.0f || piece.dropProgress < 1.0f)
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -244,10 +286,15 @@ public:
     const BoardPiece* GetPieceAt(int x, int y) const;
     BoardPiece* GetPieceAt(int x, int y);
 
+    // 選択座標・カーソル座標・生存コマの優先順で表示対象ダイスインスタンスを取得する関数
+    Dice* FindTargetDiceInstance(int selectedX, int selectedY, int cursorX, int cursorY) const;
+
     int GetPieceTopFace(const BoardPiece* piece) const
     {
         if (!piece || !piece->diceInstance)
-            return 1;
+        {
+            return DiceBattleConstants::DEFAULT_DICE_FACE;
+        }
         return GetFaceFromRotation(piece->targetRot);
     }
 
@@ -261,6 +308,7 @@ public:
         m_justLandedSteps = 0;
     }
 
+    // 格子座標(gridX, gridY)からワールド空間座標へ変換する関数
     DirectX::SimpleMath::Vector3 GridToWorldPosition(int gridX, int gridY) const;
 
     void SetCursorPosition(int x, int y)
@@ -294,58 +342,79 @@ public:
 
     // --- 陣地塗り・20ターン制ルール用アクセサ ---
 
-    // 指定マスの塗りカラーを取得
+    // 指定マスの塗りカラーを取得する関数
     TileColor GetTileColor(int x, int y) const
     {
         if (y < 0 || y >= static_cast<int>(m_tileColors.size()))
+        {
             return TileColor::None;
+        }
         if (x < 0 || x >= static_cast<int>(m_tileColors[y].size()))
+        {
             return TileColor::None;
+        }
         return m_tileColors[y][x];
     }
 
-    // 指定プレイヤーの現在の塗りマス数を集計
+    // 指定プレイヤーの現在の塗りマス数を集計する関数
     int GetPaintedTileCount(PlayerType player) const
     {
-        TileColor target = (player == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
+        const TileColor target = (player == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
         int count = 0;
         for (const auto& row : m_tileColors)
         {
-            for (TileColor cell : row)
+            for (const TileColor cell : row)
             {
                 if (cell == target)
+                {
                     count++;
+                }
             }
         }
         return count;
     }
 
-    // 現在の完了手数（0〜20）を取得
+    // 現在の完了手数（0〜20）を取得する関数
     int GetCurrentTurnCount() const
     {
         return m_turnCount;
     }
 
-    // 残り手数（20〜0）を取得
+    // 残り手数（20〜0）を取得する関数
     int GetRemainingTurns() const
     {
-        return std::max(0, DiceBattleConstants::MAX_TURNS - m_turnCount);
+        return (std::max)(0, DiceBattleConstants::MAX_TURNS - m_turnCount);
     }
 
-    // 盤面全体の塗りカラー配列を取得（GridField::Render 連携用）
+    // 盤面全体の塗りカラー配列を取得する関数（GridField::Render 連携用）
     const std::vector<std::vector<TileColor>>& GetTileColors() const
     {
         return m_tileColors;
     }
 
 private:
+    // 所有者とコマ種別に対応するCMOモデルファイルパスを返すヘルパー関数
+    static std::string GetPieceModelPath(PlayerType owner, PieceType type);
+
+    // 歩数ダイス投擲アニメーションおよび着地時の出目確定を更新する関数
+    void UpdateStepDiceRoll(float dt);
+
+    // 全盤面コマの転がり補間アニメーションおよび選択中発光を更新する関数
+    void UpdatePiecesAnimation(float dt);
+
+    // コマの移動開始位置・目標回転姿勢の補間セットアップを行う関数
+    void StartPieceRollAnimation(BoardPiece& piece, int fromX, int fromY, int toX, int toY) const;
+
+    // 敵コマ存在時の戦闘勝敗を解決する関数
     void ResolveBattle(BoardPiece& attacker, BoardPiece& defender, int targetX, int targetY);
+
+    // 王または全滅による即時ゲーム終了条件を判定する関数
     void CheckGameEndConditions();
 
-    // 指定マスをプレイヤーのカラーで塗る（他カラーの上書き可）
+    // 指定マスをプレイヤーのカラーで塗る関数（他カラーの上書き可）
     void PaintTile(int x, int y, PlayerType owner);
 
-    // ターン交代と20手到達時の強制終了・塗りマス数勝敗判定
+    // ターン交代と20手到達時の強制終了・塗りマス数勝敗判定を行う関数
     void AdvanceTurnAndCheckLimit();
 
 private:
@@ -355,9 +424,9 @@ private:
     int m_boardWidth = DiceBattleConstants::DEFAULT_BOARD_WIDTH;
     int m_boardHeight = DiceBattleConstants::DEFAULT_BOARD_HEIGHT;
 
-    std::vector<BoardPiece> m_pieces;
-    std::vector<std::vector<TileColor>> m_tileColors; // 各マスの陣地カラー
-    StepDice m_stepDice;
+    std::vector<BoardPiece> m_pieces = {};
+    std::vector<std::vector<TileColor>> m_tileColors = {}; // 各マスの陣地カラー
+    StepDice m_stepDice = {};
 
     PlayerType m_firstTurnPlayer = PlayerType::Player1; // 先攻プレイヤー
     PlayerType m_currentTurn = PlayerType::Player1;
@@ -371,18 +440,18 @@ private:
     int m_targetFixedSteps = 0;
     int m_justLandedSteps = 0;
 
-    DirectX::SimpleMath::Vector3 m_throwStartPos;
-    DirectX::SimpleMath::Vector3 m_throwTargetPos;
+    DirectX::SimpleMath::Vector3 m_throwStartPos = DirectX::SimpleMath::Vector3::Zero;
+    DirectX::SimpleMath::Vector3 m_throwTargetPos = DirectX::SimpleMath::Vector3::Zero;
 
     bool m_isGameOver = false;
     bool m_isDraw = false;
     PlayerType m_winner = PlayerType::Player1;
 
-    std::unordered_map<PlayerType, bool> m_isShielded;
+    std::unordered_map<PlayerType, bool> m_isShielded = {};
     bool m_isAdvanceMode = true;
 
     int m_cursorX = 0;
     int m_cursorY = 0;
 
-    DefeatedCallback m_onPieceDefeated;
+    DefeatedCallback m_onPieceDefeated = nullptr;
 };

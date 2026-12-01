@@ -1,4 +1,9 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: NetworkUI.cpp
+// 作成者: 福井爽太
+// 概要: デバッグ・テスト用の簡易ネットワーク接続設定ImGuiを描画・制御するクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "NetworkUI.h"
 #include "imgui.h"
 #include <cstring>
@@ -19,59 +24,91 @@ void NetworkUI::Initialize()
     }
 }
 
-// テストUI描画
-void NetworkUI::RenderUI(NetworkManager& networkManager)
+// 現在の接続状態に応じたステータスメッセージの更新
+void NetworkUI::UpdateConnectionStatus(const NetworkManager& networkManager)
 {
-    if (!m_isVisible)
-        return;
-
-    ImGui::Begin("オンライン対戦設定", &m_isVisible, ImGuiWindowFlags_AlwaysAutoResize);
-
-    if (networkManager.IsConnected())
+    if (!networkManager.IsConnected())
     {
-        if (networkManager.GetMode() == NetworkManager::Mode::Host)
-            m_statusMsg = "部屋主（ホスト）として接続中";
-        else if (networkManager.GetMode() == NetworkManager::Mode::Client)
-            m_statusMsg = "対戦相手の部屋に接続中";
+        return;
     }
 
-    ImGui::Text("現在の状態: %s", m_statusMsg.c_str());
-    ImGui::Separator();
-    ImGui::Spacing();
+    switch (networkManager.GetMode())
+    {
+        case NetworkManager::Mode::Host:
+            m_statusMsg = reinterpret_cast<const char*>(u8"部屋主（ホスト）として接続中");
+            break;
 
-    ImGui::Text("【自分で部屋を作る場合】");
-    if (ImGui::Button("部屋を作って待機する",
+        case NetworkManager::Mode::Client:
+            m_statusMsg = reinterpret_cast<const char*>(u8"対戦相手の部屋に接続中");
+            break;
+
+        default:
+            break;
+    }
+}
+
+// ホスト側UIセクションの描画
+void NetworkUI::RenderHostSection(NetworkManager& networkManager)
+{
+    ImGui::Text(reinterpret_cast<const char*>(u8"【自分で部屋を作る場合】"));
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"部屋を作って待機する"),
                       ImVec2(NetworkUIStyleConstants::BUTTON_WIDTH, NetworkUIStyleConstants::BUTTON_HEIGHT)))
     {
         if (networkManager.StartHost(NetworkUIConstants::DEBUG_PORT))
         {
-            m_statusMsg = "対戦相手の接続を待っています...";
+            m_statusMsg = reinterpret_cast<const char*>(u8"対戦相手の接続を待っています...");
         }
         else
         {
-            m_statusMsg = "部屋の作成に失敗しました";
+            m_statusMsg = reinterpret_cast<const char*>(u8"部屋の作成に失敗しました");
         }
     }
+}
+
+// クライアント側UIセクションの描画
+void NetworkUI::RenderClientSection(NetworkManager& networkManager)
+{
+    ImGui::Text(reinterpret_cast<const char*>(u8"【友達の部屋に入る場合】"));
+    ImGui::InputText(reinterpret_cast<const char*>(u8"相手のIPアドレス"), m_ipBuffer, sizeof(m_ipBuffer));
+
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"相手の部屋に入る"),
+                      ImVec2(NetworkUIStyleConstants::BUTTON_WIDTH, NetworkUIStyleConstants::BUTTON_HEIGHT)))
+    {
+        if (networkManager.ConnectToHost(m_ipBuffer, NetworkUIConstants::DEBUG_PORT))
+        {
+            m_statusMsg = reinterpret_cast<const char*>(u8"接続に成功しました！");
+        }
+        else
+        {
+            m_statusMsg = reinterpret_cast<const char*>(u8"接続に失敗しました（IPアドレスを確認してください）");
+        }
+    }
+}
+
+// テストUI描画
+void NetworkUI::RenderUI(NetworkManager& networkManager)
+{
+    if (!m_isVisible)
+    {
+        return;
+    }
+
+    ImGui::Begin(reinterpret_cast<const char*>(u8"オンライン対戦設定"), &m_isVisible,
+                 ImGuiWindowFlags_AlwaysAutoResize);
+
+    UpdateConnectionStatus(networkManager);
+
+    ImGui::Text(reinterpret_cast<const char*>(u8"現在の状態: %s"), m_statusMsg.c_str());
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    RenderHostSection(networkManager);
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    ImGui::Text("【友達の部屋に入る場合】");
-    ImGui::InputText("相手のIPアドレス", m_ipBuffer, sizeof(m_ipBuffer));
-
-    if (ImGui::Button("相手の部屋に入る",
-                      ImVec2(NetworkUIStyleConstants::BUTTON_WIDTH, NetworkUIStyleConstants::BUTTON_HEIGHT)))
-    {
-        if (networkManager.ConnectToHost(m_ipBuffer, NetworkUIConstants::DEBUG_PORT))
-        {
-            m_statusMsg = "接続に成功しました！";
-        }
-        else
-        {
-            m_statusMsg = "接続に失敗しました（IPアドレスを確認してください）";
-        }
-    }
+    RenderClientSection(networkManager);
 
     ImGui::End();
 }

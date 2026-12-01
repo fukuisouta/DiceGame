@@ -1,6 +1,10 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: EditorContext.h
+// 作成者: 福井爽太
+// 概要: エディタコンポーネント間で共有する各種定数および状態構造体（EditorState）を定義するヘッダ
+//--------------------------------------------------------------------------------------
+#pragma once
 
-#include <d3d11.h>
 #include <SimpleMath.h>
 #include <string>
 #include <vector>
@@ -8,8 +12,9 @@
 
 namespace EditorConstants
 {
-    constexpr int MODE_GRID = 0;          // 盤面グリッド編集モード
-    constexpr int MODE_SCENE_OBJECTS = 1; // 3D/2Dオブジェクト配置編集モード
+    constexpr int MODE_GRID = 0;                // 盤面グリッド編集モード
+    constexpr int MODE_SCENE_OBJECTS = 1;       // 3D/2Dオブジェクト配置編集モード
+    constexpr int INVALID_SELECTION_INDEX = -1; // オブジェクト未選択時のインデックス
 
     constexpr float DEFAULT_GRID_CELL_SIZE = 2.0f;
 
@@ -63,8 +68,8 @@ struct EditorState
     bool transitionToPlayScene = false;
     std::string currentFilePath = "Resources/Data/title_scene.json";
 
-    std::vector<PlacedObject> placedObjects;
-    int selectedIndex = -1;
+    std::vector<PlacedObject> placedObjects = {};
+    int selectedIndex = EditorConstants::INVALID_SELECTION_INDEX;
 
     DirectX::SimpleMath::Vector3 sceneRootPosition = {0.0f, 0.0f, 0.0f};
     DirectX::SimpleMath::Vector3 sceneRootRotation = {0.0f, 0.0f, 0.0f};

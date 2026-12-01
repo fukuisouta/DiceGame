@@ -1,4 +1,9 @@
-﻿#include "NetworkUtils.h"
+﻿//--------------------------------------------------------------------------------------
+// File: NetworkUtils.cpp
+// 作成者: 福井爽太
+// 概要: ローカルマシンのIPv4アドレス取得などネットワーク関連ユーティリティクラスの実装
+//--------------------------------------------------------------------------------------
+#include "NetworkUtils.h"
 #include <iostream>
 #include <cstring>
 
@@ -15,70 +20,96 @@
 #include <ifaddrs.h>
 #endif
 
-std::vector<std::string> NetworkUtils::GetLocalIPAddresses()
+namespace NetworkUtilsConstants
 {
-    std::vector<std::string> ipList;
+    constexpr size_t HOST_NAME_BUFFER_SIZE = 256;          // ホスト名取得用バッファサイズ
+    constexpr const char* LOOPBACK_IP_STR = "127.0.0.1";   // ループバックIPv4アドレス
+    constexpr const char* LINK_LOCAL_PREFIX = "169.254.";  // リンクローカルアドレス接頭辞
+}
 
+namespace
+{
 #ifdef _WIN32
-    char hostName[256] = { 0 };
-    if (gethostname(hostName, sizeof(hostName)) == SOCKET_ERROR)
+    std::vector<std::string> GetWindowsIPAddresses()
     {
-        return ipList;
-    }
-
-    addrinfo hints{};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-
-    addrinfo* result = nullptr;
-    if (getaddrinfo(hostName, nullptr, &hints, &result) != 0)
-    {
-        return ipList;
-    }
-
-    for (addrinfo* ptr = result; ptr != nullptr; ptr = ptr->ai_next)
-    {
-        sockaddr_in* ipv4 = reinterpret_cast<sockaddr_in*>(ptr->ai_addr);
-        char ipStr[INET_ADDRSTRLEN] = { 0 };
-        inet_ntop(AF_INET, &(ipv4->sin_addr), ipStr, sizeof(ipStr));
-        ipList.push_back(std::string(ipStr));
-    }
-
-    freeaddrinfo(result);
-#else
-    struct ifaddrs* ifaddr = nullptr;
-    if (getifaddrs(&ifaddr) == -1)
-    {
-        return ipList;
-    }
-
-    for (struct ifaddrs* ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next)
-    {
-        if (ifa->ifa_addr == nullptr) continue;
-        if (ifa->ifa_addr->sa_family == AF_INET)
+        std::vector<std::string> ipList = {};
+        char hostName[NetworkUtilsConstants::HOST_NAME_BUFFER_SIZE] = { 0 };
+        if (gethostname(hostName, sizeof(hostName)) == SOCKET_ERROR)
         {
-            sockaddr_in* ipv4 = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
+            return ipList;
+        }
+
+        addrinfo hints = {};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+
+        addrinfo* result = nullptr;
+        if (getaddrinfo(hostName, nullptr, &hints, &result) != 0)
+        {
+            return ipList;
+        }
+
+        for (addrinfo* ptr = result; ptr != nullptr; ptr = ptr->ai_next)
+        {
+            const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(ptr->ai_addr);
             char ipStr[INET_ADDRSTRLEN] = { 0 };
             inet_ntop(AF_INET, &(ipv4->sin_addr), ipStr, sizeof(ipStr));
-            ipList.push_back(std::string(ipStr));
+            ipList.emplace_back(ipStr);
         }
+
+        freeaddrinfo(result);
+        return ipList;
     }
+#else
+    std::vector<std::string> GetPosixIPAddresses()
+    {
+        std::vector<std::string> ipList = {};
+        struct ifaddrs* ifaddr = nullptr;
+        if (getifaddrs(&ifaddr) == -1)
+        {
+            return ipList;
+        }
 
-    freeifaddrs(ifaddr);
+        for (struct ifaddrs* ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next)
+        {
+            if (ifa->ifa_addr == nullptr)
+            {
+                continue;
+            }
+            if (ifa->ifa_addr->sa_family == AF_INET)
+            {
+                const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(ifa->ifa_addr);
+                char ipStr[INET_ADDRSTRLEN] = { 0 };
+                inet_ntop(AF_INET, &(ipv4->sin_addr), ipStr, sizeof(ipStr));
+                ipList.emplace_back(ipStr);
+            }
+        }
+
+        freeifaddrs(ifaddr);
+        return ipList;
+    }
 #endif
+}
 
-    return ipList;
+std::vector<std::string> NetworkUtils::GetLocalIPAddresses()
+{
+#ifdef _WIN32
+    return GetWindowsIPAddresses();
+#else
+    return GetPosixIPAddresses();
+#endif
 }
 
 std::string NetworkUtils::GetPrimaryLocalIP()
 {
-    auto ipList = GetLocalIPAddresses();
+    const std::vector<std::string> ipList = GetLocalIPAddresses();
     for (const auto& ip : ipList)
     {
-        if (ip != "127.0.0.1" && ip.find("169.254.") != 0)
+        if (ip != NetworkUtilsConstants::LOOPBACK_IP_STR &&
+            ip.find(NetworkUtilsConstants::LINK_LOCAL_PREFIX) != 0)
         {
             return ip;
         }
     }
-    return "127.0.0.1";
+    return NetworkUtilsConstants::LOOPBACK_IP_STR;
 }

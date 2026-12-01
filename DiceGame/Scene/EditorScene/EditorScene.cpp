@@ -1,4 +1,9 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: EditorScene.cpp
+// 作成者: 福井爽太
+// 概要: エディタシーン全体の初期化・更新・描画および各エディタコンポーネントの統括を行うクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "EditorScene.h"
 #include <imgui.h>
 #include <algorithm>
@@ -21,17 +26,37 @@ void EditorScene::OnEnter(GameContext& gameContext)
     m_objectManager.LoadFromJson(device, m_state, m_camera, m_state.currentFilePath);
 }
 
+bool EditorScene::HandleSceneTransition(Imase::ISceneController<SceneId>& sceneController,
+                                        const GameContext& gameContext) const
+{
+    if (!m_state.transitionToPlayScene)
+    {
+        return false;
+    }
+
+    const SceneId targetScene = (gameContext.selectedMode == GameMode::Advance) ? SceneId::AdvanceGamePlayScene
+                                                                                : SceneId::OriginalGamePlayScene;
+    sceneController.RequestSwitch(targetScene);
+    return true;
+}
+
+DirectX::SimpleMath::Vector2 EditorScene::CalculateViewportSize() const
+{
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float viewWidth = (std::max)(EditorSceneConstants::MIN_VIEWPORT_WIDTH,
+                                       viewport->WorkSize.x - EditorStyleConstants::RIGHT_PANEL_WIDTH);
+    const float viewHeight = viewport->WorkSize.y;
+    return DirectX::SimpleMath::Vector2(viewWidth, viewHeight);
+}
+
 void EditorScene::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
-    float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
+    const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
     m_field.Update(dt);
     m_gameLogic.Update(dt);
 
-    if (m_state.transitionToPlayScene)
+    if (HandleSceneTransition(sceneController, gameContext))
     {
-        SceneId targetScene = (gameContext.selectedMode == GameMode::Advance) ? SceneId::AdvanceGamePlayScene
-                                                                              : SceneId::OriginalGamePlayScene;
-        sceneController.RequestSwitch(targetScene);
         return;
     }
 
@@ -41,35 +66,32 @@ void EditorScene::Update(Imase::ISceneController<SceneId>& sceneController, Game
         gameContext.droppedFilePath.clear();
     }
 
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    float viewWidth = (std::max)(1.0f, viewport->WorkSize.x - EditorStyleConstants::RIGHT_PANEL_WIDTH);
-    float viewHeight = viewport->WorkSize.y;
+    const DirectX::SimpleMath::Vector2 viewSize = CalculateViewportSize();
 
     if (m_state.isPlaying && m_state.editorMode == EditorConstants::MODE_SCENE_OBJECTS)
     {
-        m_renderer.UpdatePreviewInteraction(m_state, viewWidth, viewHeight);
+        m_renderer.UpdatePreviewInteraction(m_state, viewSize.x, viewSize.y);
         return;
     }
 
     m_camera.Update(dt, m_state.editorMode);
-    m_objectManager.UpdateSelectionAndShortcuts(m_state, viewWidth, viewHeight);
+    m_objectManager.UpdateSelectionAndShortcuts(m_state, viewSize.x, viewSize.y);
 }
 
 void EditorScene::Render(GameContext& gameContext)
 {
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
-    auto outputSize = gameContext.deviceResources.GetOutputSize();
-    float fullWidth = static_cast<float>(outputSize.right - outputSize.left);
-    float fullHeight = static_cast<float>(outputSize.bottom - outputSize.top);
+    const auto outputSize = gameContext.deviceResources.GetOutputSize();
+    const float fullWidth = static_cast<float>(outputSize.right - outputSize.left);
+    const float fullHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    float viewWidth = (std::max)(1.0f, viewport->WorkSize.x - EditorStyleConstants::RIGHT_PANEL_WIDTH);
-    float viewHeight = viewport->WorkSize.y;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const DirectX::SimpleMath::Vector2 viewSize = CalculateViewportSize();
 
-    m_renderer.RenderViewport(gameContext, m_state, m_camera, m_field, m_gameLogic, viewWidth, viewHeight,
+    m_renderer.RenderViewport(gameContext, m_state, m_camera, m_field, m_gameLogic, viewSize.x, viewSize.y,
                               viewport->WorkPos.y);
 
-    D3D11_VIEWPORT fullVp = {0.0f, 0.0f, fullWidth, fullHeight, 0.0f, 1.0f};
+    const D3D11_VIEWPORT fullVp = {0.0f, 0.0f, fullWidth, fullHeight, 0.0f, 1.0f};
     context->RSSetViewports(1, &fullVp);
     context->OMSetBlendState(gameContext.commonStates.Opaque(), nullptr, 0xFFFFFFFF);
     context->OMSetDepthStencilState(gameContext.commonStates.DepthDefault(), 0);

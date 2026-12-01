@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: SceneModelManager.h
+// 作成者: 福井爽太
+// 概要: JSONデータからのステージモデル自動ロード・配置・レイアウト描画管理クラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <vector>
 #include <string>
@@ -8,6 +13,7 @@
 #include <Model.h>
 #include <Effects.h>
 #include <CommonStates.h>
+#include <nlohmann/json.hpp>
 #include "Framework/ObjectData.h"
 
 // SceneModelManager定数定義
@@ -35,7 +41,7 @@ public:
     // 配置されたすべての3Dモデルを一括描画する関数
     // 引数 context: デバイスコンテキスト, states: コモンステート, view: ビュー行列, projection: プロジェクション行列
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
-                const DirectX::SimpleMath::Matrix& projection);
+                const DirectX::SimpleMath::Matrix& projection) const;
 
     // 配置オブジェクトリストの非Const参照を取得する関数
     // 戻り値: 配置オブジェクト配列への参照
@@ -65,7 +71,9 @@ public:
         for (const auto& obj : m_placedObjects)
         {
             if (obj.tag == tag)
+            {
                 return &obj;
+            }
         }
         return nullptr;
     }
@@ -78,15 +86,24 @@ public:
     {
         const auto* obj = FindObjectByTag(tag);
         if (!obj)
+        {
             return false;
+        }
 
-        DirectX::SimpleMath::Vector3 halfScale = obj->scale * SceneModelConstants::HALF_SCALE_FACTOR;
+        const DirectX::SimpleMath::Vector3 halfScale = obj->scale * SceneModelConstants::HALF_SCALE_FACTOR;
         outMin = obj->position - halfScale;
         outMax = obj->position + halfScale;
         return true;
     }
 
 private:
-    std::vector<PlacedObject> m_placedObjects;           // 配置されたオブジェクト群のリスト
-    std::unique_ptr<DirectX::EffectFactory> m_fxFactory; // モデル用の共通エフェクトファクトリ
+    // JSONオブジェクト内の指定キーから3次元ベクトル（X, Y, Z）を抽出するヘルパー関数
+    static bool ParseVector3FromJson(const nlohmann::json& item, const char* key, DirectX::SimpleMath::Vector3& outVec);
+
+    // JSONの1要素からPlacedObjectおよびCMOモデルを生成するヘルパー関数
+    PlacedObject CreatePlacedObjectFromJson(ID3D11Device* device, const nlohmann::json& item) const;
+
+private:
+    std::vector<PlacedObject> m_placedObjects = {};                // 配置されたオブジェクト群のリスト
+    std::unique_ptr<DirectX::EffectFactory> m_fxFactory = nullptr; // モデル用の共通エフェクトファクトリ
 };

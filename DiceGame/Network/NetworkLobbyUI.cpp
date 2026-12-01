@@ -1,9 +1,12 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: NetworkLobbyUI.cpp
+// 作成者: 福井爽太
+// 概要: オンライン対戦ロビー画面のImGui描画およびサーバー接続・プレイヤー名入力を制御するクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "NetworkLobbyUI.h"
 #include "GameContext.h"
-#include "Framework/NetworkManager.h"
 #include "imgui.h"
-#include <cstring>
 #include <algorithm>
 
 namespace LobbyStyleConstants
@@ -24,6 +27,7 @@ namespace LobbyStyleConstants
     constexpr float PANEL_MAX_HEIGHT = 440.0f;
     constexpr float PANEL_MARGIN = 40.0f;
     constexpr float HALF_CENTER_RATIO = 0.5f;
+    constexpr float FULL_ITEM_WIDTH = -1.0f;
 
     constexpr float FONT_SCALE_HEADER = 1.15f;
     constexpr float FONT_SCALE_NORMAL = 1.0f;
@@ -37,11 +41,8 @@ void NetworkLobbyUI::Initialize()
     // IPアドレスを画面に露出しないため、ローカルIP取得・表示バッファ初期化は行わない
 }
 
-void NetworkLobbyUI::Render(GameContext& gameContext)
+void NetworkLobbyUI::ApplyLobbyStyle() const
 {
-    if (!m_isVisible)
-        return;
-
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = LobbyStyleConstants::ROUNDING_ZERO;
     style.FrameRounding = LobbyStyleConstants::ROUNDING_FRAME;
@@ -70,6 +71,85 @@ void NetworkLobbyUI::Render(GameContext& gameContext)
 
     colors[ImGuiCol_CheckMark] = ImVec4(0.35f, 0.85f, 1.00f, 1.00f);
     colors[ImGuiCol_Separator] = ImVec4(0.25f, 0.45f, 0.70f, 0.50f);
+}
+
+void NetworkLobbyUI::RenderPlayerNameSection()
+{
+    ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.98f, 1.00f), reinterpret_cast<const char*>(u8"プレイヤー名設定"));
+    ImGui::SetNextItemWidth(LobbyStyleConstants::FULL_ITEM_WIDTH);
+    if (ImGui::InputTextWithHint("##PlayerName", reinterpret_cast<const char*>(u8"名前を入力してください..."),
+                                 m_playerNameBuffer, sizeof(m_playerNameBuffer)))
+    {
+        m_playerNameStr = m_playerNameBuffer;
+    }
+}
+
+void NetworkLobbyUI::RenderConnectedSection(GameContext& gameContext)
+{
+    ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.40f, 1.00f),
+                       reinterpret_cast<const char*>(u8"[ 状態：オンラインサーバーに接続中 ]"));
+    ImGui::Spacing();
+
+    uint8_t playerRole = gameContext.networkManager.GetAssignedPlayerType();
+    if (playerRole == LobbyUIConstants::PLAYER_ROLE_FIRST)
+    {
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.00f, 1.00f),
+                           reinterpret_cast<const char*>(u8"マッチング成立！ あなたは【プレイヤー1 (先攻)】です！"));
+    }
+    else if (playerRole == LobbyUIConstants::PLAYER_ROLE_SECOND)
+    {
+        ImGui::TextColored(ImVec4(1.00f, 0.65f, 0.35f, 1.00f),
+                           reinterpret_cast<const char*>(u8"マッチング成立！ あなたは【プレイヤー2 (後攻)】です！"));
+    }
+    else
+    {
+        ImGui::TextDisabled(
+            reinterpret_cast<const char*>(u8"サーバーで対戦相手をマッチング中です... しばらくお待ちください。"));
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"サーバーから切断する"),
+                      ImVec2(LobbyStyleConstants::FULL_ITEM_WIDTH, LobbyStyleConstants::BUTTON_EXIT_HEIGHT)))
+    {
+        gameContext.networkManager.ForceDisconnect();
+        m_statusMsg = reinterpret_cast<const char*>(u8"サーバーから切断しました。");
+    }
+}
+
+void NetworkLobbyUI::RenderDisconnectedSection(GameContext& gameContext)
+{
+    ImGui::TextDisabled(reinterpret_cast<const char*>(
+        u8"プレイヤー名を入力してボタンを押すと、オンライン対戦サーバーへ自動接続します。"));
+    ImGui::Spacing();
+
+    if (ImGui::Button(reinterpret_cast<const char*>(u8"サーバーに接続して対戦相手を探す"),
+                      ImVec2(LobbyStyleConstants::FULL_ITEM_WIDTH, LobbyStyleConstants::BUTTON_ACTION_HEIGHT)))
+    {
+        if (gameContext.networkManager.ConnectToHost(LobbyUIConstants::DEFAULT_SERVER_IP,
+                                                     LobbyUIConstants::DEFAULT_PORT))
+        {
+            m_statusMsg = reinterpret_cast<const char*>(u8"サーバーに接続しました！");
+        }
+        else
+        {
+            m_statusMsg = reinterpret_cast<const char*>(
+                u8"接続に失敗しました。通信環境またはサーバー稼働状態を確認してください。");
+        }
+    }
+
+    ImGui::Spacing();
+    ImGui::TextDisabled(reinterpret_cast<const char*>(u8"状態: %s"), m_statusMsg.c_str());
+}
+
+void NetworkLobbyUI::Render(GameContext& gameContext)
+{
+    if (!m_isVisible)
+    {
+        return;
+    }
+
+    ApplyLobbyStyle();
 
     auto outputSize = gameContext.deviceResources.GetOutputSize();
     float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
@@ -94,18 +174,12 @@ void NetworkLobbyUI::Render(GameContext& gameContext)
     ImGui::BeginChild("LobbyMainPanel", ImVec2(panelWidth, panelHeight), true, ImGuiWindowFlags_NoScrollbar);
 
     ImGui::SetWindowFontScale(LobbyStyleConstants::FONT_SCALE_HEADER);
-    ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.00f, 1.00f), (const char*)u8"オンライン対戦ロビー");
+    ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.00f, 1.00f), reinterpret_cast<const char*>(u8"オンライン対戦ロビー"));
     ImGui::SetWindowFontScale(LobbyStyleConstants::FONT_SCALE_NORMAL);
     ImGui::Separator();
     ImGui::Spacing();
 
-    ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.98f, 1.00f), (const char*)u8"プレイヤー名設定");
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::InputTextWithHint("##PlayerName", (const char*)u8"名前を入力してください...", m_playerNameBuffer,
-                                 sizeof(m_playerNameBuffer)))
-    {
-        m_playerNameStr = m_playerNameBuffer;
-    }
+    RenderPlayerNameSection();
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -113,56 +187,11 @@ void NetworkLobbyUI::Render(GameContext& gameContext)
 
     if (gameContext.networkManager.IsConnected())
     {
-        ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.40f, 1.00f), (const char*)u8"[ 状態：オンラインサーバーに接続中 ]");
-        ImGui::Spacing();
-
-        uint8_t playerRole = gameContext.networkManager.GetAssignedPlayerType();
-        if (playerRole == 1)
-        {
-            ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.00f, 1.00f),
-                               (const char*)u8"マッチング成立！ あなたは【プレイヤー1 (先攻)】です！");
-        }
-        else if (playerRole == 2)
-        {
-            ImGui::TextColored(ImVec4(1.00f, 0.65f, 0.35f, 1.00f),
-                               (const char*)u8"マッチング成立！ あなたは【プレイヤー2 (後攻)】です！");
-        }
-        else
-        {
-            ImGui::TextDisabled((const char*)u8"サーバーで対戦相手をマッチング中です... しばらくお待ちください。");
-        }
-
-        ImGui::Spacing();
-
-        if (ImGui::Button((const char*)u8"サーバーから切断する",
-                          ImVec2(-1.0f, LobbyStyleConstants::BUTTON_EXIT_HEIGHT)))
-        {
-            gameContext.networkManager.ForceDisconnect();
-            m_statusMsg = (const char*)u8"サーバーから切断しました。";
-        }
+        RenderConnectedSection(gameContext);
     }
     else
     {
-        ImGui::TextDisabled(
-            (const char*)u8"プレイヤー名を入力してボタンを押すと、オンライン対戦サーバーへ自動接続します。");
-        ImGui::Spacing();
-
-        if (ImGui::Button((const char*)u8"サーバーに接続して対戦相手を探す",
-                          ImVec2(-1.0f, LobbyStyleConstants::BUTTON_ACTION_HEIGHT)))
-        {
-            if (gameContext.networkManager.ConnectToHost(LobbyUIConstants::DEFAULT_SERVER_IP,
-                                                         LobbyUIConstants::DEFAULT_PORT))
-            {
-                m_statusMsg = (const char*)u8"サーバーに接続しました！";
-            }
-            else
-            {
-                m_statusMsg = (const char*)u8"接続に失敗しました。通信環境またはサーバー稼働状態を確認してください。";
-            }
-        }
-
-        ImGui::Spacing();
-        ImGui::TextDisabled((const char*)u8"状態: %s", m_statusMsg.c_str());
+        RenderDisconnectedSection(gameContext);
     }
 
     ImGui::EndChild();

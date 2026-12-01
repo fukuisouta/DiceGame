@@ -1,11 +1,18 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: SceneEnvironmentRenderer.h
+// 作成者: 福井爽太
+// 概要: JSONレイアウトから読み込んだ背景3Dモデル・プリミティブの構築と描画を担うクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <d3d11.h>
 #include <SimpleMath.h>
 #include <CommonStates.h>
+#include <Effects.h>
 #include <vector>
 #include <string>
 #include "Framework/ObjectData.h"
+#include "Framework/SceneSerializer.h"
 
 struct GameContext;
 class GamePlayUIController;
@@ -17,15 +24,30 @@ public:
     SceneEnvironmentRenderer() = default;
     ~SceneEnvironmentRenderer() = default;
 
-    // JSONファイルから配置データを読み込み、モデル生成およびカメラボタン座標を同期する
+    // JSONファイルから配置データを読み込み、モデル生成およびカメラボタン座標を同期する関数
     void LoadFromJson(GameContext& gameContext, const std::string& filePath, GamePlayUIController& uiController);
 
-    // 読み込み済み背景オブジェクト一式の3D描画
+    // 読み込み済み背景オブジェクト一式の3D描画を行う関数
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
                 const DirectX::SimpleMath::Matrix& proj) const;
 
+    // 読み込み済み背景オブジェクトリストをクリアする関数
     void Clear();
 
 private:
-    std::vector<PlacedObject> m_loadedObjects;
+    using SceneObjectEntry = decltype(SceneData::objects)::value_type;
+
+    // タグ文字列（大文字小文字無視）がカメラオブジェクトを示すかを判定するヘルパー関数
+    static bool IsCameraTag(const std::string& tag);
+
+    // 単一のオブジェクト配置データから3Dモデルまたはプリミティブを構築してリストへ追加する関数
+    void CreatePlacedObject(ID3D11Device* device, ID3D11DeviceContext* context, DirectX::EffectFactory& fx,
+                            const SceneObjectEntry& objData, GamePlayUIController& uiController, float orthoWidth,
+                            float orthoHeight, float screenWidth, float screenHeight);
+
+    // 配置オブジェクトのスケール・回転・平行移動からワールド変換行列を算出するヘルパー関数
+    static DirectX::SimpleMath::Matrix CalcObjectWorldMatrix(const PlacedObject& obj);
+
+private:
+    std::vector<PlacedObject> m_loadedObjects = {}; // 読み込み済み背景オブジェクト一覧
 };

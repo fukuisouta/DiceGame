@@ -1,26 +1,31 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: EditorObjectManager.cpp
+// 作成者: 福井爽太
+// 概要: エディタ上の3D/2D配置オブジェクトの生成・複製・レイキャスト選択・JSON入出力を管理するクラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "EditorObjectManager.h"
 #include "Framework/SceneSerializer.h"
 #include <imgui.h>
-#include <filesystem>
 #include <algorithm>
+#include <cctype>
+#include <cfloat>
 #include <cmath>
-
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
 
 void EditorObjectManager::Initialize(ID3D11Device* device)
 {
-    m_fxFactory = std::make_unique<EffectFactory>(device);
-    m_fxFactory->SetDirectory(L"Resources/Models");
+    m_fxFactory = std::make_unique<DirectX::EffectFactory>(device);
+    m_fxFactory->SetDirectory(EditorObjectConstants::MODEL_DIR_WIDE);
 }
 
 bool EditorObjectManager::LoadFromJson(ID3D11Device* device, EditorState& state, EditorCameraController& camera,
                                        const std::string& filePath)
 {
-    SceneData loadedData;
+    SceneData loadedData = {};
     if (!SceneSerializer::LoadFromJson(filePath, loadedData))
+    {
         return false;
+    }
 
     state.currentFilePath = filePath;
 
@@ -36,11 +41,11 @@ bool EditorObjectManager::LoadFromJson(ID3D11Device* device, EditorState& state,
     camera.ResetForMode(state.editorMode);
 
     state.placedObjects.clear();
-    state.selectedIndex = -1;
+    state.selectedIndex = EditorConstants::INVALID_SELECTION_INDEX;
 
     for (const auto& objData : loadedData.objects)
     {
-        PlacedObject newObj;
+        PlacedObject newObj = {};
         newObj.cmoFileName = objData.modelName;
         newObj.tag = objData.tag;
         newObj.name = objData.modelName + "_" + std::to_string(state.placedObjects.size() + 1);
@@ -48,15 +53,16 @@ bool EditorObjectManager::LoadFromJson(ID3D11Device* device, EditorState& state,
         newObj.rotation = objData.rotation;
         newObj.scale = objData.scale;
 
-        std::string fullPathStr = "Resources/Models/" + objData.modelName;
-        std::wstring fullPath(fullPathStr.begin(), fullPathStr.end());
+        const std::string fullPathStr = EditorObjectConstants::MODEL_DIR_NARROW + objData.modelName;
+        const std::wstring fullPath(fullPathStr.begin(), fullPathStr.end());
 
         try
         {
-            newObj.model = Model::CreateFromCMO(device, fullPath.c_str(), *m_fxFactory);
+            newObj.model = DirectX::Model::CreateFromCMO(device, fullPath.c_str(), *m_fxFactory);
         }
         catch (...)
         {
+            // モデル読み込み失敗時はnullモデルのまま配置データのみ保持
         }
 
         state.placedObjects.push_back(newObj);
@@ -66,10 +72,10 @@ bool EditorObjectManager::LoadFromJson(ID3D11Device* device, EditorState& state,
 
 void EditorObjectManager::SaveToJson(const EditorState& state, const std::string& filePath) const
 {
-    SceneData saveData;
+    SceneData saveData = {};
     for (const auto& placedObj : state.placedObjects)
     {
-        ObjectTransform transform;
+        ObjectTransform transform = {};
         transform.modelName = placedObj.cmoFileName;
         transform.tag = placedObj.tag;
         transform.position = placedObj.position;
@@ -80,77 +86,107 @@ void EditorObjectManager::SaveToJson(const EditorState& state, const std::string
     SceneSerializer::SaveToJson(filePath, saveData);
 }
 
+void EditorObjectManager::AddImageObject(EditorState& state, const std::filesystem::path& filePath) const
+{
+    PlacedObject newObj = {};
+    newObj.cmoFileName = filePath.filename().string();
+    newObj.name = filePath.stem().string();
+
+    std::string lowerStem = filePath.stem().string();
+    std::transform(lowerStem.begin(), lowerStem.end(), lowerStem.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+    if (lowerStem.find("start") != std::string::npos)
+    {
+        newObj.tag = "StartButton";
+    }
+    else if (lowerStem.find("exit") != std::string::npos)
+    {
+        newObj.tag = "ExitButton";
+    }
+    else
+    {
+        newObj.tag = "TitleLogo";
+    }
+
+    newObj.position = DirectX::SimpleMath::Vector3::Zero;
+    newObj.rotation = DirectX::SimpleMath::Vector3::Zero;
+    newObj.scale =
+        DirectX::SimpleMath::Vector3(EditorStyleConstants::DEFAULT_2D_SCALE_X, EditorStyleConstants::DEFAULT_2D_SCALE_Y,
+                                     EditorStyleConstants::DEFAULT_2D_SCALE_Z);
+
+    state.placedObjects.push_back(newObj);
+    state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
+}
+
+void EditorObjectManager::AddModelObject(ID3D11Device* device, EditorState& state,
+                                         const std::filesystem::path& filePath) const
+{
+    try
+    {
+        PlacedObject newObj = {};
+        newObj.cmoFileName = filePath.filename().string();
+        newObj.name = newObj.cmoFileName + "_" + std::to_string(state.placedObjects.size() + 1);
+
+        std::string lowerFileName = newObj.cmoFileName;
+        std::transform(lowerFileName.begin(), lowerFileName.end(), lowerFileName.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+        if (lowerFileName.find("sky") != std::string::npos)
+        {
+            newObj.tag = "Sky";
+            newObj.scale = DirectX::SimpleMath::Vector3(EditorStyleConstants::SKY_MODEL_SCALE);
+        }
+        else
+        {
+            newObj.tag = "Default";
+            newObj.scale = DirectX::SimpleMath::Vector3::One;
+        }
+
+        newObj.model = DirectX::Model::CreateFromCMO(device, filePath.c_str(), *m_fxFactory);
+        newObj.position = DirectX::SimpleMath::Vector3::Zero;
+        newObj.rotation = DirectX::SimpleMath::Vector3::Zero;
+
+        state.placedObjects.push_back(newObj);
+        state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
+    }
+    catch (...)
+    {
+        // CMOモデル生成失敗時の例外吸収
+    }
+}
+
 void EditorObjectManager::HandleFileDropped(ID3D11Device* device, EditorState& state, EditorCameraController& camera,
                                             const std::wstring& fullPath)
 {
-    std::filesystem::path path(fullPath);
+    const std::filesystem::path path(fullPath);
     std::string ext = path.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
 
     if (ext == ".json")
     {
         LoadFromJson(device, state, camera, path.string());
-        return;
     }
-
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
+    else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
     {
-        PlacedObject newObj;
-        newObj.cmoFileName = path.filename().string();
-        newObj.name = path.stem().string();
-
-        std::string lowerStem = path.stem().string();
-        std::transform(lowerStem.begin(), lowerStem.end(), lowerStem.begin(), ::tolower);
-
-        if (lowerStem.find("start") != std::string::npos)
-            newObj.tag = "StartButton";
-        else if (lowerStem.find("exit") != std::string::npos)
-            newObj.tag = "ExitButton";
-        else
-            newObj.tag = "TitleLogo";
-
-        newObj.position = Vector3::Zero;
-        newObj.rotation = Vector3::Zero;
-        newObj.scale = Vector3(EditorStyleConstants::DEFAULT_2D_SCALE_X, EditorStyleConstants::DEFAULT_2D_SCALE_Y,
-                               EditorStyleConstants::DEFAULT_2D_SCALE_Z);
-
-        state.placedObjects.push_back(newObj);
-        state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
-        return;
+        AddImageObject(state, path);
     }
-
-    if (ext == ".cmo")
+    else if (ext == ".cmo")
     {
-        try
-        {
-            PlacedObject newObj;
-            newObj.cmoFileName = path.filename().string();
-            newObj.name = newObj.cmoFileName + "_" + std::to_string(state.placedObjects.size() + 1);
-
-            std::string lowerFileName = newObj.cmoFileName;
-            std::transform(lowerFileName.begin(), lowerFileName.end(), lowerFileName.begin(), ::tolower);
-            if (lowerFileName.find("sky") != std::string::npos)
-            {
-                newObj.tag = "Sky";
-                newObj.scale = Vector3(EditorStyleConstants::SKY_MODEL_SCALE);
-            }
-            else
-            {
-                newObj.tag = "Default";
-                newObj.scale = Vector3::One;
-            }
-
-            newObj.model = Model::CreateFromCMO(device, fullPath.c_str(), *m_fxFactory);
-            newObj.position = Vector3::Zero;
-            newObj.rotation = Vector3::Zero;
-
-            state.placedObjects.push_back(newObj);
-            state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
-        }
-        catch (...)
-        {
-        }
+        AddModelObject(device, state, path);
     }
+}
+
+void EditorObjectManager::CloneAndInsertObject(EditorState& state, const PlacedObject& sourceObj) const
+{
+    PlacedObject newObj = sourceObj;
+    newObj.name = newObj.cmoFileName + "_" + std::to_string(state.placedObjects.size() + 1);
+    newObj.position.x += EditorConstants::DUP_OFFSET_X;
+    newObj.position.y += EditorConstants::DUP_OFFSET_Y;
+
+    state.placedObjects.push_back(newObj);
+    state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
 }
 
 void EditorObjectManager::CopySelected(const EditorState& state)
@@ -165,120 +201,153 @@ void EditorObjectManager::CopySelected(const EditorState& state)
 void EditorObjectManager::Paste(EditorState& state)
 {
     if (!m_hasClipboard)
+    {
         return;
+    }
 
-    PlacedObject newObj = m_clipboardObject;
-    newObj.name = newObj.cmoFileName + "_" + std::to_string(state.placedObjects.size() + 1);
-    newObj.position.x += EditorConstants::DUP_OFFSET_X;
-    newObj.position.y += EditorConstants::DUP_OFFSET_Y;
-
-    state.placedObjects.push_back(newObj);
-    state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
+    CloneAndInsertObject(state, m_clipboardObject);
 }
 
 void EditorObjectManager::Duplicate(EditorState& state, int index)
 {
     if (index >= 0 && index < static_cast<int>(state.placedObjects.size()))
     {
-        PlacedObject newObj = state.placedObjects[index];
-        newObj.name = newObj.cmoFileName + "_" + std::to_string(state.placedObjects.size() + 1);
-        newObj.position.x += EditorConstants::DUP_OFFSET_X;
-        newObj.position.y += EditorConstants::DUP_OFFSET_Y;
-
-        state.placedObjects.push_back(newObj);
-        state.selectedIndex = static_cast<int>(state.placedObjects.size()) - 1;
+        CloneAndInsertObject(state, state.placedObjects[index]);
     }
+}
+
+void EditorObjectManager::ProcessKeyboardShortcuts(EditorState& state)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantCaptureKeyboard || !io.KeyCtrl)
+    {
+        return;
+    }
+
+    if (ImGui::IsKeyPressed(ImGuiKey_C))
+    {
+        CopySelected(state);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_V))
+    {
+        Paste(state);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_D) && state.selectedIndex >= 0)
+    {
+        Duplicate(state, state.selectedIndex);
+    }
+}
+
+void EditorObjectManager::PickObjectByMouse(EditorState& state, float viewWidth, float viewHeight) const
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (state.editorMode != EditorConstants::MODE_SCENE_OBJECTS || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+        io.WantCaptureMouse)
+    {
+        return;
+    }
+
+    const DirectX::SimpleMath::Vector2 mousePos(io.MousePos.x, io.MousePos.y);
+    if (mousePos.x > viewWidth || viewWidth <= 0.0f || viewHeight <= 0.0f)
+    {
+        return;
+    }
+
+    const float ndcX = (EditorObjectConstants::NDC_SCALE * mousePos.x) / viewWidth - EditorStyleConstants::NDC_CENTER;
+    const float ndcY = EditorStyleConstants::NDC_CENTER - (EditorObjectConstants::NDC_SCALE * mousePos.y) / viewHeight;
+    const DirectX::SimpleMath::Matrix invViewProj = (state.activeView * state.activeProj).Invert();
+
+    const DirectX::SimpleMath::Vector4 nearPoint =
+        DirectX::SimpleMath::Vector4::Transform(DirectX::SimpleMath::Vector4(ndcX, ndcY, 0.0f, 1.0f), invViewProj);
+    const DirectX::SimpleMath::Vector4 farPoint =
+        DirectX::SimpleMath::Vector4::Transform(DirectX::SimpleMath::Vector4(ndcX, ndcY, 1.0f, 1.0f), invViewProj);
+
+    const DirectX::SimpleMath::Vector3 rayOrigin(nearPoint.x / nearPoint.w, nearPoint.y / nearPoint.w,
+                                                 nearPoint.z / nearPoint.w);
+    const DirectX::SimpleMath::Vector3 rayFar(farPoint.x / farPoint.w, farPoint.y / farPoint.w,
+                                              farPoint.z / farPoint.w);
+    DirectX::SimpleMath::Vector3 rayDir = rayFar - rayOrigin;
+    rayDir.Normalize();
+
+    float closestT = FLT_MAX;
+    int hitIndex = EditorConstants::INVALID_SELECTION_INDEX;
+
+    for (size_t i = 0; i < state.placedObjects.size(); ++i)
+    {
+        const PlacedObject& obj = state.placedObjects[i];
+        const DirectX::SimpleMath::Vector3 minBounds = obj.position - (obj.scale * EditorConstants::AABB_HALF_SCALE);
+        const DirectX::SimpleMath::Vector3 maxBounds = obj.position + (obj.scale * EditorConstants::AABB_HALF_SCALE);
+
+        float hitDistance = 0.0f;
+        if (RayIntersectsAABB(rayOrigin, rayDir, minBounds, maxBounds, hitDistance) && hitDistance < closestT)
+        {
+            closestT = hitDistance;
+            hitIndex = static_cast<int>(i);
+        }
+    }
+
+    state.selectedIndex = hitIndex;
 }
 
 void EditorObjectManager::UpdateSelectionAndShortcuts(EditorState& state, float viewWidth, float viewHeight)
 {
-    ImGuiIO& io = ImGui::GetIO();
-
-    if (!io.WantCaptureKeyboard && io.KeyCtrl)
-    {
-        if (ImGui::IsKeyPressed(ImGuiKey_C))
-            CopySelected(state);
-        if (ImGui::IsKeyPressed(ImGuiKey_V))
-            Paste(state);
-        if (ImGui::IsKeyPressed(ImGuiKey_D) && state.selectedIndex >= 0)
-            Duplicate(state, state.selectedIndex);
-    }
-
-    if (state.editorMode == EditorConstants::MODE_SCENE_OBJECTS && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-        !io.WantCaptureMouse)
-    {
-        Vector2 mousePos(io.MousePos.x, io.MousePos.y);
-        if (mousePos.x <= viewWidth)
-        {
-            float x = (2.0f * mousePos.x) / viewWidth - 1.0f;
-            float y = 1.0f - (2.0f * mousePos.y) / viewHeight;
-            Matrix invViewProj = (state.activeView * state.activeProj).Invert();
-
-            Vector4 nearPoint = Vector4::Transform(Vector4(x, y, 0.0f, 1.0f), invViewProj);
-            Vector4 farPoint = Vector4::Transform(Vector4(x, y, 1.0f, 1.0f), invViewProj);
-
-            Vector3 rayOrigin(nearPoint.x / nearPoint.w, nearPoint.y / nearPoint.w, nearPoint.z / nearPoint.w);
-            Vector3 rayFar(farPoint.x / farPoint.w, farPoint.y / farPoint.w, farPoint.z / farPoint.w);
-            Vector3 rayDir = rayFar - rayOrigin;
-            rayDir.Normalize();
-
-            float closestT = FLT_MAX;
-            int hitIndex = -1;
-
-            for (size_t i = 0; i < state.placedObjects.size(); ++i)
-            {
-                const auto& obj = state.placedObjects[i];
-                Vector3 minBounds = obj.position - (obj.scale * EditorConstants::AABB_HALF_SCALE);
-                Vector3 maxBounds = obj.position + (obj.scale * EditorConstants::AABB_HALF_SCALE);
-
-                float t = 0.0f;
-                if (RayIntersectsAABB(rayOrigin, rayDir, minBounds, maxBounds, t) && t < closestT)
-                {
-                    closestT = t;
-                    hitIndex = static_cast<int>(i);
-                }
-            }
-
-            state.selectedIndex = hitIndex;
-        }
-    }
+    ProcessKeyboardShortcuts(state);
+    PickObjectByMouse(state, viewWidth, viewHeight);
 }
 
-bool EditorObjectManager::RayIntersectsAABB(const Vector3& rayOrigin, const Vector3& rayDir, const Vector3& boxMin,
-                                            const Vector3& boxMax, float& outT)
+bool EditorObjectManager::RayIntersectsAABB(const DirectX::SimpleMath::Vector3& rayOrigin,
+                                            const DirectX::SimpleMath::Vector3& rayDir,
+                                            const DirectX::SimpleMath::Vector3& boxMin,
+                                            const DirectX::SimpleMath::Vector3& boxMax, float& outT)
 {
-    float tmin = (boxMin.x - rayOrigin.x) /
-                 (std::abs(rayDir.x) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.x);
-    float tmax = (boxMax.x - rayOrigin.x) /
-                 (std::abs(rayDir.x) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.x);
+    const float invDirX =
+        1.0f / (std::abs(rayDir.x) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.x);
+    float tmin = (boxMin.x - rayOrigin.x) * invDirX;
+    float tmax = (boxMax.x - rayOrigin.x) * invDirX;
     if (tmin > tmax)
+    {
         std::swap(tmin, tmax);
+    }
 
-    float tymin = (boxMin.y - rayOrigin.y) /
-                  (std::abs(rayDir.y) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.y);
-    float tymax = (boxMax.y - rayOrigin.y) /
-                  (std::abs(rayDir.y) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.y);
+    const float invDirY =
+        1.0f / (std::abs(rayDir.y) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.y);
+    float tymin = (boxMin.y - rayOrigin.y) * invDirY;
+    float tymax = (boxMax.y - rayOrigin.y) * invDirY;
     if (tymin > tymax)
+    {
         std::swap(tymin, tymax);
+    }
 
     if ((tmin > tymax) || (tymin > tmax))
+    {
         return false;
+    }
     if (tymin > tmin)
+    {
         tmin = tymin;
+    }
     if (tymax < tmax)
+    {
         tmax = tymax;
+    }
 
-    float tzmin = (boxMin.z - rayOrigin.z) /
-                  (std::abs(rayDir.z) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.z);
-    float tzmax = (boxMax.z - rayOrigin.z) /
-                  (std::abs(rayDir.z) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.z);
+    const float invDirZ =
+        1.0f / (std::abs(rayDir.z) < EditorConstants::RAY_EPSILON ? EditorConstants::RAY_EPSILON : rayDir.z);
+    float tzmin = (boxMin.z - rayOrigin.z) * invDirZ;
+    float tzmax = (boxMax.z - rayOrigin.z) * invDirZ;
     if (tzmin > tzmax)
+    {
         std::swap(tzmin, tzmax);
+    }
 
     if ((tmin > tzmax) || (tzmin > tmax))
+    {
         return false;
+    }
     if (tzmin > tmin)
+    {
         tmin = tzmin;
+    }
 
     outT = tmin;
     return outT >= 0.0f;

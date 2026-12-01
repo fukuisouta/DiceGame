@@ -1,4 +1,9 @@
-﻿#pragma once
+﻿//--------------------------------------------------------------------------------------
+// File: SoundManager.h
+// 作成者: 福井爽太
+// 概要: BGMおよびSEの読み込み・再生・停止・音量調整を一括管理するシングルトンクラス
+//--------------------------------------------------------------------------------------
+#pragma once
 
 #include <Audio.h>
 #include <memory>
@@ -39,7 +44,10 @@ public:
         return instance;
     }
 
+    // オーディオエンジンの初期化を行う関数
     bool Initialize();
+
+    // 毎フレームのオーディオエンジン状態更新を行う関数
     void Update();
 
     // 文字列キー版の読み込み・再生API（汎用インターフェース）
@@ -54,9 +62,16 @@ public:
     void PlayBGM(BGMType type, bool loop = true, float volume = SoundConstants::DEFAULT_BGM_VOLUME);
     void PlaySE(SEType type, float volume = SoundConstants::DEFAULT_SE_VOLUME);
 
+    // 再生中のBGMを停止する関数
     void StopBGM();
+
+    // 再生中のBGM音量を設定する関数
     void SetBGMVolume(float volume);
+
+    // オーディオ全体のマスター音量を設定する関数
     void SetMasterVolume(float volume);
+
+    // 全音源リソースを解放し再生を停止する関数
     void ClearAll();
 
 private:
@@ -66,15 +81,22 @@ private:
     SoundManager(const SoundManager&) = delete;
     SoundManager& operator=(const SoundManager&) = delete;
 
-    static std::string ToKey(BGMType type);
-    static std::string ToKey(SEType type);
+    // 指定したBGMキーがすでに再生中かどうかを判定する関数
+    bool IsSameBGMPlaying(const std::string& key) const;
 
-    std::unique_ptr<DirectX::AudioEngine> m_audioEngine;
+    // BGM種別を内部管理用キー文字列へ変換する関数
+    static std::string ConvertBGMTypeToKey(BGMType type);
 
-    std::unordered_map<std::string, std::unique_ptr<DirectX::SoundEffect>> m_bgmMap;
-    std::unordered_map<std::string, std::unique_ptr<DirectX::SoundEffect>> m_seMap;
-    std::unique_ptr<DirectX::SoundEffectInstance> m_currentBGMInstance;
+    // SE種別を内部管理用キー文字列へ変換する関数
+    static std::string ConvertSETypeToKey(SEType type);
 
-    std::string m_currentBGMKey;
+private:
+    std::unique_ptr<DirectX::AudioEngine> m_audioEngine = nullptr;
+
+    std::unordered_map<std::string, std::unique_ptr<DirectX::SoundEffect>> m_bgmMap = {};
+    std::unordered_map<std::string, std::unique_ptr<DirectX::SoundEffect>> m_seMap = {};
+    std::unique_ptr<DirectX::SoundEffectInstance> m_currentBGMInstance = nullptr;
+
+    std::string m_currentBGMKey = "";
     bool m_isPlaying = false;
 };

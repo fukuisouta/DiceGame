@@ -1,32 +1,36 @@
-﻿#include "Skybox.h"
+﻿//--------------------------------------------------------------------------------------
+// File: Skybox.cpp
+// 作成者: 福井爽太
+// 概要: 3D空間の遠景・空（スカイボックス）を描画・管理するクラスの実装
+//--------------------------------------------------------------------------------------
+#include "Skybox.h"
 #include <d3dcompiler.h>
 #include "DDSTextureLoader.h"
-
-using namespace DirectX;
 
 // スカイボックス構成定数定義
 namespace SkyboxStyleConstants
 {
-    constexpr UINT CUBE_VERTEX_COUNT = 8; // 立方体の頂点数
+    constexpr UINT CUBE_VERTEX_COUNT = 8;                             // 立方体の頂点数
+    constexpr UINT INPUT_LAYOUT_COUNT = 1;                            // 入力レイアウト要素数
+    constexpr const wchar_t* SHADER_FILE_PATH = L"SkyboxShader.hlsl"; // シェーダーファイルパス
+    constexpr const char* VS_ENTRY_POINT = "VS";                      // 頂点シェーダーエントリー名
+    constexpr const char* PS_ENTRY_POINT = "PS";                      // ピクセルシェーダーエントリー名
+    constexpr const char* VS_TARGET_PROFILE = "vs_5_0";               // 頂点シェーダープロファイル
+    constexpr const char* PS_TARGET_PROFILE = "ps_5_0";               // ピクセルシェーダープロファイル
+    constexpr const char* SEMANTIC_POSITION = "POSITION";             // 頂点位置セマンティクス名
 }
 
-// コンストラクタ
-Skybox::Skybox() : m_indexCount(0)
+bool Skybox::CreateBuffers(ID3D11Device* device)
 {
-}
-
-// 初期化処理
-bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
-{
-    Vertex vertices[SkyboxStyleConstants::CUBE_VERTEX_COUNT] = {
-        {XMFLOAT3(-1.0f, 1.0f, -1.0f)},  // 0: 左上奥
-        {XMFLOAT3(1.0f, 1.0f, -1.0f)},   // 1: 右上奥
-        {XMFLOAT3(1.0f, 1.0f, 1.0f)},    // 2: 右上手前
-        {XMFLOAT3(-1.0f, 1.0f, 1.0f)},   // 3: 左上手前
-        {XMFLOAT3(-1.0f, -1.0f, -1.0f)}, // 4: 左下奥
-        {XMFLOAT3(1.0f, -1.0f, -1.0f)},  // 5: 右下奥
-        {XMFLOAT3(1.0f, -1.0f, 1.0f)},   // 6: 右下手前
-        {XMFLOAT3(-1.0f, -1.0f, 1.0f)},  // 7: 左下手前
+    const Vertex vertices[SkyboxStyleConstants::CUBE_VERTEX_COUNT] = {
+        {DirectX::XMFLOAT3(-1.0f, 1.0f, -1.0f)},  // 0: 左上奥
+        {DirectX::XMFLOAT3(1.0f, 1.0f, -1.0f)},   // 1: 右上奥
+        {DirectX::XMFLOAT3(1.0f, 1.0f, 1.0f)},    // 2: 右上手前
+        {DirectX::XMFLOAT3(-1.0f, 1.0f, 1.0f)},   // 3: 左上手前
+        {DirectX::XMFLOAT3(-1.0f, -1.0f, -1.0f)}, // 4: 左下奥
+        {DirectX::XMFLOAT3(1.0f, -1.0f, -1.0f)},  // 5: 右下奥
+        {DirectX::XMFLOAT3(1.0f, -1.0f, 1.0f)},   // 6: 右下手前
+        {DirectX::XMFLOAT3(-1.0f, -1.0f, 1.0f)},  // 7: 左下手前
     };
 
     D3D11_BUFFER_DESC vbd = {};
@@ -37,9 +41,11 @@ bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
     D3D11_SUBRESOURCE_DATA vInitData = {};
     vInitData.pSysMem = vertices;
     if (FAILED(device->CreateBuffer(&vbd, &vInitData, m_vertexBuffer.GetAddressOf())))
+    {
         return false;
+    }
 
-    UINT indices[] = {
+    const UINT indices[SkyboxConstants::INDEX_COUNT_CUBE] = {
         3, 1, 0, 2, 1, 3, // 上面 (Top)
         4, 5, 7, 5, 6, 7, // 下面 (Bottom)
         0, 7, 4, 0, 3, 7, // 左面 (Left)
@@ -58,43 +64,72 @@ bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
     D3D11_SUBRESOURCE_DATA iInitData = {};
     iInitData.pSysMem = indices;
     if (FAILED(device->CreateBuffer(&ibd, &iInitData, m_indexBuffer.GetAddressOf())))
+    {
         return false;
+    }
 
     D3D11_BUFFER_DESC cbd = {};
     cbd.Usage = D3D11_USAGE_DEFAULT;
     cbd.ByteWidth = sizeof(ConstantBuffer);
     cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     if (FAILED(device->CreateBuffer(&cbd, nullptr, m_constantBuffer.GetAddressOf())))
+    {
         return false;
+    }
 
-    Microsoft::WRL::ComPtr<ID3DBlob> vsBlob;
-    Microsoft::WRL::ComPtr<ID3DBlob> psBlob;
+    return true;
+}
 
-    if (FAILED(D3DCompileFromFile(L"SkyboxShader.hlsl", nullptr, nullptr, "VS", "vs_5_0", 0, 0, vsBlob.GetAddressOf(),
-                                  nullptr)))
+bool Skybox::CreateShadersAndLayout(ID3D11Device* device)
+{
+    Microsoft::WRL::ComPtr<ID3DBlob> vsBlob = nullptr;
+    Microsoft::WRL::ComPtr<ID3DBlob> psBlob = nullptr;
+
+    if (FAILED(D3DCompileFromFile(SkyboxStyleConstants::SHADER_FILE_PATH, nullptr, nullptr,
+                                  SkyboxStyleConstants::VS_ENTRY_POINT, SkyboxStyleConstants::VS_TARGET_PROFILE, 0, 0,
+                                  vsBlob.GetAddressOf(), nullptr)))
+    {
         return false;
+    }
 
-    if (FAILED(D3DCompileFromFile(L"SkyboxShader.hlsl", nullptr, nullptr, "PS", "ps_5_0", 0, 0, psBlob.GetAddressOf(),
-                                  nullptr)))
+    if (FAILED(D3DCompileFromFile(SkyboxStyleConstants::SHADER_FILE_PATH, nullptr, nullptr,
+                                  SkyboxStyleConstants::PS_ENTRY_POINT, SkyboxStyleConstants::PS_TARGET_PROFILE, 0, 0,
+                                  psBlob.GetAddressOf(), nullptr)))
+    {
         return false;
+    }
 
     if (FAILED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr,
                                           m_vertexShader.GetAddressOf())))
+    {
         return false;
+    }
 
     if (FAILED(device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr,
                                          m_pixelShader.GetAddressOf())))
+    {
         return false;
+    }
 
-    D3D11_INPUT_ELEMENT_DESC layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    const D3D11_INPUT_ELEMENT_DESC layout[SkyboxStyleConstants::INPUT_LAYOUT_COUNT] = {
+        {SkyboxStyleConstants::SEMANTIC_POSITION, 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA,
+         0}};
 
-    if (FAILED(device->CreateInputLayout(layout, 1, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(),
-                                         m_inputLayout.GetAddressOf())))
+    if (FAILED(device->CreateInputLayout(layout, SkyboxStyleConstants::INPUT_LAYOUT_COUNT, vsBlob->GetBufferPointer(),
+                                         vsBlob->GetBufferSize(), m_inputLayout.GetAddressOf())))
+    {
         return false;
+    }
 
-    if (FAILED(CreateDDSTextureFromFile(device, cubeMapTexturePath, nullptr, m_textureSRV.GetAddressOf())))
+    return true;
+}
+
+bool Skybox::CreateTextureAndStates(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
+{
+    if (FAILED(DirectX::CreateDDSTextureFromFile(device, cubeMapTexturePath, nullptr, m_textureSRV.GetAddressOf())))
+    {
         return false;
+    }
 
     D3D11_SAMPLER_DESC sampDesc = {};
     sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -102,40 +137,63 @@ bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
     sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
     sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     if (FAILED(device->CreateSamplerState(&sampDesc, m_samplerState.GetAddressOf())))
+    {
         return false;
+    }
 
     D3D11_DEPTH_STENCIL_DESC dsd = {};
     dsd.DepthEnable = TRUE;
     dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
     dsd.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
     if (FAILED(device->CreateDepthStencilState(&dsd, m_depthStencilState.GetAddressOf())))
+    {
         return false;
+    }
 
     D3D11_RASTERIZER_DESC rd = {};
     rd.FillMode = D3D11_FILL_SOLID;
     rd.CullMode = D3D11_CULL_NONE;
     if (FAILED(device->CreateRasterizerState(&rd, m_rasterizerState.GetAddressOf())))
+    {
         return false;
+    }
 
     return true;
 }
 
-// 描画処理
-void Skybox::Render(ID3D11DeviceContext* context, const XMFLOAT4X4& viewMatrix, const XMFLOAT4X4& projectionMatrix,
-                    const XMFLOAT3& cameraPosition)
+// 初期化処理
+bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
 {
-    XMMATRIX world = XMMatrixTranslation(cameraPosition.x, cameraPosition.y, cameraPosition.z);
-    XMMATRIX view = XMLoadFloat4x4(&viewMatrix);
-    XMMATRIX proj = XMLoadFloat4x4(&projectionMatrix);
+    if (!CreateBuffers(device))
+    {
+        return false;
+    }
+    if (!CreateShadersAndLayout(device))
+    {
+        return false;
+    }
+    if (!CreateTextureAndStates(device, cubeMapTexturePath))
+    {
+        return false;
+    }
+    return true;
+}
 
-    XMMATRIX wvp = world * view * proj;
+// 描画処理
+void Skybox::Render(ID3D11DeviceContext* context, const DirectX::XMFLOAT4X4& viewMatrix,
+                    const DirectX::XMFLOAT4X4& projectionMatrix, const DirectX::XMFLOAT3& cameraPosition) const
+{
+    const DirectX::XMMATRIX world = DirectX::XMMatrixTranslation(cameraPosition.x, cameraPosition.y, cameraPosition.z);
+    const DirectX::XMMATRIX view = DirectX::XMLoadFloat4x4(&viewMatrix);
+    const DirectX::XMMATRIX proj = DirectX::XMLoadFloat4x4(&projectionMatrix);
+    const DirectX::XMMATRIX wvp = world * view * proj;
 
-    ConstantBuffer cb;
-    cb.worldViewProjection = XMMatrixTranspose(wvp);
+    ConstantBuffer cb = {};
+    cb.worldViewProjection = DirectX::XMMatrixTranspose(wvp);
     context->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &cb, 0, 0);
 
-    UINT stride = sizeof(Vertex);
-    UINT offset = 0;
+    const UINT stride = sizeof(Vertex);
+    const UINT offset = 0;
     context->IASetVertexBuffers(0, 1, m_vertexBuffer.GetAddressOf(), &stride, &offset);
     context->IASetIndexBuffer(m_indexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
     context->IASetInputLayout(m_inputLayout.Get());

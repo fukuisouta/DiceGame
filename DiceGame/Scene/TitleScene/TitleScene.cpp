@@ -1,51 +1,87 @@
-﻿#include "pch.h"
+﻿//--------------------------------------------------------------------------------------
+// File: TitleScene.cpp
+// 作成者: 福井爽太
+// 概要: タイトル画面シーン（シングル・マルチ・終了ボタンおよび背景演出の制御）クラスの実装
+//--------------------------------------------------------------------------------------
+#include "pch.h"
 #include "TitleScene.h"
 #include "Framework/SceneSerializer.h"
 #include "Network/NetworkPackets.h"
 
 #include <algorithm>
-
-using namespace DirectX;
-using namespace DirectX::SimpleMath;
+#include <cctype>
 
 // タイトルシーンスタイル定数定義
 namespace TitleStyleConstants
 {
-    constexpr float CAMERA_Z_POS = -10.0f;                                     // カメラのZ位置座標
-    constexpr int CLICK_PARTICLE_COUNT = 20;                                   // クリック発生粒子数
-    constexpr int AABB_CORNER_COUNT = 8;                                       // AABBの頂点数
-    constexpr Vector4 HOVER_COLOR_HIGHLIGHT = Vector4(1.3f, 1.3f, 1.3f, 1.0f); // ホバー強調時カラー
-    constexpr Vector4 NORMAL_COLOR = Vector4(1.0f, 1.0f, 1.0f, 1.0f);          // 通常時カラー
+    constexpr const wchar_t* MODEL_DIR_WIDE = L"Resources/Models";
+    constexpr const char* MODEL_DIR_NARROW = "Resources/Models/";
+    constexpr const char* TEX_DIR_NARROW = "Resources/Textures/";
+    constexpr const char* TITLE_LAYOUT_JSON_PATH = "Resources/Data/title_scene.json";
+
+    constexpr const char* TAG_SOLO_BUTTON = "SoloButton";
+    constexpr const char* TAG_START_BUTTON = "StartButton";
+    constexpr const char* TAG_MULTI_BUTTON = "MultiButton";
+    constexpr const char* TAG_EXIT_BUTTON = "ExitButton";
+
+    constexpr float CAMERA_Z_POS = -10.0f;   // カメラのZ位置座標
+    constexpr float HALF_SCALE = 0.5f;       // 中心位置算出係数
+    constexpr int CLICK_PARTICLE_COUNT = 20; // クリック発生粒子数
+    constexpr int AABB_CORNER_COUNT = 8;     // AABBの頂点数
+
+    const DirectX::SimpleMath::Vector4 HOVER_COLOR_HIGHLIGHT(1.3f, 1.3f, 1.3f, 1.0f); // ホバー強調時カラー
+    const DirectX::SimpleMath::Vector4 NORMAL_COLOR(1.0f, 1.0f, 1.0f, 1.0f);          // 通常時カラー
 }
 
 namespace
 {
-    // 3Dオブジェクトの有向境界ボックス（AABB）を投影しスクリーンの2D領域（RECT）に変換する内部ヘルパー関数
-    RECT ProjectAABBToScreen(const Vector3& minBounds, const Vector3& maxBounds, const Matrix& view, const Matrix& proj,
-                             float screenWidth, float screenHeight)
+    std::string ToLowerString(const std::string& str)
     {
-        Vector3 corners[TitleStyleConstants::AABB_CORNER_COUNT] = {
-            Vector3(minBounds.x, minBounds.y, minBounds.z), Vector3(maxBounds.x, minBounds.y, minBounds.z),
-            Vector3(minBounds.x, maxBounds.y, minBounds.z), Vector3(maxBounds.x, maxBounds.y, minBounds.z),
-            Vector3(minBounds.x, minBounds.y, maxBounds.z), Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
-            Vector3(minBounds.x, maxBounds.y, maxBounds.z), Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
+        std::string result = str;
+        std::transform(result.begin(), result.end(), result.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return result;
+    }
+
+    bool IsPointInRect(LONG x, LONG y, const RECT& rect)
+    {
+        return (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+    }
+
+    // 3Dオブジェクトの有向境界ボックス（AABB）を投影しスクリーンの2D領域（RECT）に変換する内部ヘルパー関数
+    RECT ProjectAABBToScreen(const DirectX::SimpleMath::Vector3& minBounds,
+                             const DirectX::SimpleMath::Vector3& maxBounds, const DirectX::SimpleMath::Matrix& view,
+                             const DirectX::SimpleMath::Matrix& proj, float screenWidth, float screenHeight)
+    {
+        const DirectX::SimpleMath::Vector3 corners[TitleStyleConstants::AABB_CORNER_COUNT] = {
+            DirectX::SimpleMath::Vector3(minBounds.x, minBounds.y, minBounds.z),
+            DirectX::SimpleMath::Vector3(maxBounds.x, minBounds.y, minBounds.z),
+            DirectX::SimpleMath::Vector3(minBounds.x, maxBounds.y, minBounds.z),
+            DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, minBounds.z),
+            DirectX::SimpleMath::Vector3(minBounds.x, minBounds.y, maxBounds.z),
+            DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
+            DirectX::SimpleMath::Vector3(minBounds.x, maxBounds.y, maxBounds.z),
+            DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
         };
 
-        float minX = screenWidth, minY = screenHeight;
-        float maxX = 0.0f, maxY = 0.0f;
+        float minX = screenWidth;
+        float minY = screenHeight;
+        float maxX = 0.0f;
+        float maxY = 0.0f;
 
-        Matrix viewProj = view * proj;
+        const DirectX::SimpleMath::Matrix viewProj = view * proj;
 
         for (int i = 0; i < TitleStyleConstants::AABB_CORNER_COUNT; ++i)
         {
-            Vector4 clip = Vector4::Transform(Vector4(corners[i].x, corners[i].y, corners[i].z, 1.0f), viewProj);
+            const DirectX::SimpleMath::Vector4 clip = DirectX::SimpleMath::Vector4::Transform(
+                DirectX::SimpleMath::Vector4(corners[i].x, corners[i].y, corners[i].z, 1.0f), viewProj);
             if (clip.w != 0.0f)
             {
-                float ndcX = clip.x / clip.w;
-                float ndcY = clip.y / clip.w;
+                const float ndcX = clip.x / clip.w;
+                const float ndcY = clip.y / clip.w;
 
-                float screenX = (ndcX + 1.0f) * 0.5f * screenWidth;
-                float screenY = (1.0f - ndcY) * 0.5f * screenHeight;
+                const float screenX = (ndcX + 1.0f) * TitleStyleConstants::HALF_SCALE * screenWidth;
+                const float screenY = (1.0f - ndcY) * TitleStyleConstants::HALF_SCALE * screenHeight;
 
                 minX = (std::min)(minX, screenX);
                 maxX = (std::max)(maxX, screenX);
@@ -58,6 +94,40 @@ namespace
     }
 }
 
+void TitleScene::LoadSceneObjects(ID3D11Device* device)
+{
+    SceneData loadedData = {};
+    m_placedObjects.clear();
+
+    if (!SceneSerializer::LoadFromJson(TitleStyleConstants::TITLE_LAYOUT_JSON_PATH, loadedData))
+    {
+        return;
+    }
+
+    for (const auto& objData : loadedData.objects)
+    {
+        PlacedObject newObj = {};
+        newObj.cmoFileName = objData.modelName;
+        newObj.tag = objData.tag;
+        newObj.position = objData.position;
+        newObj.rotation = objData.rotation;
+        newObj.scale = objData.scale;
+
+        const std::string fullPathStr = std::string(TitleStyleConstants::MODEL_DIR_NARROW) + objData.modelName;
+        const std::wstring fullPath(fullPathStr.begin(), fullPathStr.end());
+
+        try
+        {
+            newObj.model = DirectX::Model::CreateFromCMO(device, fullPath.c_str(), *m_fxFactory);
+        }
+        catch (...)
+        {
+        }
+
+        m_placedObjects.push_back(std::move(newObj));
+    }
+}
+
 // シーン切り替え時の初期化処理
 void TitleScene::OnEnter(GameContext& gameContext)
 {
@@ -66,65 +136,44 @@ void TitleScene::OnEnter(GameContext& gameContext)
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
 
-    m_fxFactory = std::make_unique<EffectFactory>(device);
-    m_fxFactory->SetDirectory(L"Resources/Models");
+    m_fxFactory = std::make_unique<DirectX::EffectFactory>(device);
+    m_fxFactory->SetDirectory(TitleStyleConstants::MODEL_DIR_WIDE);
 
-    m_primitiveBatch = std::make_unique<PrimitiveBatch<VertexPositionNormalTexture>>(context);
+    m_primitiveBatch = std::make_unique<DirectX::PrimitiveBatch<DirectX::VertexPositionNormalTexture>>(context);
 
-    m_effect = std::make_unique<BasicEffect>(device);
+    m_effect = std::make_unique<DirectX::BasicEffect>(device);
     m_effect->SetTextureEnabled(true);
     m_effect->SetVertexColorEnabled(false);
     m_effect->SetLightingEnabled(false);
 
-    void const* shaderByteCode;
-    size_t byteCodeLength;
+    const void* shaderByteCode = nullptr;
+    size_t byteCodeLength = 0;
     m_effect->GetVertexShaderBytecode(&shaderByteCode, &byteCodeLength);
-    device->CreateInputLayout(VertexPositionNormalTexture::InputElements,
-                              VertexPositionNormalTexture::InputElementCount, shaderByteCode, byteCodeLength,
+    device->CreateInputLayout(DirectX::VertexPositionNormalTexture::InputElements,
+                              DirectX::VertexPositionNormalTexture::InputElementCount, shaderByteCode, byteCodeLength,
                               m_inputLayout.ReleaseAndGetAddressOf());
+
+    m_mouseTracker.Reset();
 
     m_particleManager.Initialize(device, context);
     m_particleManager.Clear();
 
-    SceneData loadedData;
-    m_placedObjects.clear();
-
-    if (SceneSerializer::LoadFromJson("Resources/Data/title_scene.json", loadedData))
-    {
-        for (const auto& objData : loadedData.objects)
-        {
-            PlacedObject newObj;
-            newObj.cmoFileName = objData.modelName;
-            newObj.tag = objData.tag;
-            newObj.position = objData.position;
-            newObj.rotation = objData.rotation;
-            newObj.scale = objData.scale;
-
-            std::string fullPathStr = "Resources/Models/" + objData.modelName;
-            std::wstring fullPath(fullPathStr.begin(), fullPathStr.end());
-
-            try
-            {
-                newObj.model = Model::CreateFromCMO(device, fullPath.c_str(), *m_fxFactory);
-            }
-            catch (...)
-            {
-            }
-
-            m_placedObjects.push_back(newObj);
-        }
-    }
+    LoadSceneObjects(device);
 }
 
 // 2D画像表示用の単位クワッドポリゴン描画処理
-void TitleScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const Matrix& world)
+void TitleScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const DirectX::SimpleMath::Matrix& world)
 {
     (void)context;
     (void)world;
-    VertexPositionNormalTexture v1(XMFLOAT3(-0.5f, 0.5f, 0.0f), XMFLOAT3(0, 0, -1), XMFLOAT2(0.0f, 0.0f));
-    VertexPositionNormalTexture v2(XMFLOAT3(0.5f, 0.5f, 0.0f), XMFLOAT3(0, 0, -1), XMFLOAT2(1.0f, 0.0f));
-    VertexPositionNormalTexture v3(XMFLOAT3(-0.5f, -0.5f, 0.0f), XMFLOAT3(0, 0, -1), XMFLOAT2(0.0f, 1.0f));
-    VertexPositionNormalTexture v4(XMFLOAT3(0.5f, -0.5f, 0.0f), XMFLOAT3(0, 0, -1), XMFLOAT2(1.0f, 1.0f));
+    const DirectX::VertexPositionNormalTexture v1(DirectX::XMFLOAT3(-0.5f, 0.5f, 0.0f),
+                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 0.0f));
+    const DirectX::VertexPositionNormalTexture v2(DirectX::XMFLOAT3(0.5f, 0.5f, 0.0f),
+                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 0.0f));
+    const DirectX::VertexPositionNormalTexture v3(DirectX::XMFLOAT3(-0.5f, -0.5f, 0.0f),
+                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 1.0f));
+    const DirectX::VertexPositionNormalTexture v4(DirectX::XMFLOAT3(0.5f, -0.5f, 0.0f),
+                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 1.0f));
 
     m_primitiveBatch->Begin();
     m_primitiveBatch->DrawTriangle(v1, v2, v3);
@@ -136,21 +185,23 @@ void TitleScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const 
 Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> TitleScene::GetOrLoadTexture(ID3D11Device* device,
                                                                               const std::string& texName)
 {
-    auto it = m_textureCache.find(texName);
+    const auto it = m_textureCache.find(texName);
     if (it != m_textureCache.end())
+    {
         return it->second;
+    }
 
-    std::string fullPathStr = "Resources/Textures/" + texName;
-    std::wstring fullPath(fullPathStr.begin(), fullPathStr.end());
+    const std::string texPathStr = std::string(TitleStyleConstants::TEX_DIR_NARROW) + texName;
+    const std::wstring texPathWide(texPathStr.begin(), texPathStr.end());
 
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
-    HRESULT hr = DirectX::CreateWICTextureFromFile(device, fullPath.c_str(), nullptr, srv.GetAddressOf());
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv = nullptr;
+    HRESULT hr = DirectX::CreateWICTextureFromFile(device, texPathWide.c_str(), nullptr, srv.GetAddressOf());
 
     if (FAILED(hr))
     {
-        fullPathStr = "Resources/Models/" + texName;
-        std::wstring fullPath2(fullPathStr.begin(), fullPathStr.end());
-        hr = DirectX::CreateWICTextureFromFile(device, fullPath2.c_str(), nullptr, srv.GetAddressOf());
+        const std::string modelPathStr = std::string(TitleStyleConstants::MODEL_DIR_NARROW) + texName;
+        const std::wstring modelPathWide(modelPathStr.begin(), modelPathStr.end());
+        hr = DirectX::CreateWICTextureFromFile(device, modelPathWide.c_str(), nullptr, srv.GetAddressOf());
     }
 
     if (SUCCEEDED(hr))
@@ -162,189 +213,159 @@ Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> TitleScene::GetOrLoadTexture(ID
     return nullptr;
 }
 
+void TitleScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, const DirectX::SimpleMath::Matrix& view,
+                                    const DirectX::SimpleMath::Matrix& projection, float screenWidth,
+                                    float screenHeight)
+{
+    for (const auto& obj : m_placedObjects)
+    {
+        const std::string nameLower = ToLowerString(obj.cmoFileName);
+        const DirectX::SimpleMath::Vector3 minB = obj.position - (obj.scale * TitleStyleConstants::HALF_SCALE);
+        const DirectX::SimpleMath::Vector3 maxB = obj.position + (obj.scale * TitleStyleConstants::HALF_SCALE);
+
+        if (obj.tag == TitleStyleConstants::TAG_SOLO_BUTTON || obj.tag == TitleStyleConstants::TAG_START_BUTTON ||
+            nameLower.find("solo") != std::string::npos || nameLower.find("start") != std::string::npos)
+        {
+            m_soloBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
+        }
+        else if (obj.tag == TitleStyleConstants::TAG_MULTI_BUTTON || nameLower.find("multi") != std::string::npos)
+        {
+            m_multiBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
+        }
+        else if (obj.tag == TitleStyleConstants::TAG_EXIT_BUTTON || nameLower.find("exit") != std::string::npos)
+        {
+            m_exitBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
+        }
+    }
+
+    m_isSoloHovered = IsPointInRect(mouseState.x, mouseState.y, m_soloBtnRect);
+    m_isMultiHovered = IsPointInRect(mouseState.x, mouseState.y, m_multiBtnRect);
+    m_isExitHovered = IsPointInRect(mouseState.x, mouseState.y, m_exitBtnRect);
+}
+
+void TitleScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
+                                  const DirectX::Mouse::State& mouseState)
+{
+    if (m_mouseTracker.leftButton != DirectX::Mouse::ButtonStateTracker::PRESSED)
+    {
+        return;
+    }
+
+    m_particleManager.SpawnClickParticles(static_cast<float>(mouseState.x), static_cast<float>(mouseState.y),
+                                          TitleStyleConstants::CLICK_PARTICLE_COUNT);
+
+    if (m_isSoloHovered)
+    {
+        gameContext.networkManager.Shutdown();
+        sceneController.RequestSwitch(SceneId::SelectScene);
+    }
+    else if (m_isMultiHovered)
+    {
+        sceneController.RequestSwitch(SceneId::LobbyScene);
+    }
+    else if (m_isExitHovered)
+    {
+        PostQuitMessage(0);
+    }
+}
+
 // 毎フレームのロジック・判定更新
 void TitleScene::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
-    float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
+    const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
     SoundManager::GetInstance().Update();
 
     m_particleManager.Update(dt);
 
-    auto kbState = DirectX::Keyboard::Get().GetState();
+    const auto kbState = DirectX::Keyboard::Get().GetState();
     if (kbState.IsKeyDown(DirectX::Keyboard::Keys::Tab) && kbState.IsKeyDown(DirectX::Keyboard::Keys::E))
     {
         sceneController.RequestSwitch(SceneId::EditorScene);
         return;
     }
 
-    auto outputSize = gameContext.deviceResources.GetOutputSize();
-    float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
-    float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
-    float aspectRatio = screenWidth / screenHeight;
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
+    const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
+    const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
+    const float aspectRatio = screenWidth / screenHeight;
 
-    Matrix view =
-        Matrix::CreateLookAt(Vector3(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS), Vector3::Zero, Vector3::Up);
-    float orthoHeight = TitleConstants::ORTHO_HEIGHT;
-    float orthoWidth = orthoHeight * aspectRatio;
-    Matrix projection = Matrix::CreateOrthographic(orthoWidth, orthoHeight, TitleConstants::CAMERA_NEAR_Z,
-                                                   TitleConstants::CAMERA_FAR_Z);
+    const DirectX::SimpleMath::Matrix view = DirectX::SimpleMath::Matrix::CreateLookAt(
+        DirectX::SimpleMath::Vector3(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS), DirectX::SimpleMath::Vector3::Zero,
+        DirectX::SimpleMath::Vector3::Up);
+    const float orthoHeight = TitleConstants::ORTHO_HEIGHT;
+    const float orthoWidth = orthoHeight * aspectRatio;
+    const DirectX::SimpleMath::Matrix projection = DirectX::SimpleMath::Matrix::CreateOrthographic(
+        orthoWidth, orthoHeight, TitleConstants::CAMERA_NEAR_Z, TitleConstants::CAMERA_FAR_Z);
 
-    for (const auto& obj : m_placedObjects)
-    {
-        std::string nameLower = obj.cmoFileName;
-        std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+    const auto mouseState = DirectX::Mouse::Get().GetState();
+    m_mouseTracker.Update(mouseState);
 
-        if (obj.tag == "SoloButton" || obj.tag == "StartButton" || nameLower.find("solo") != std::string::npos ||
-            nameLower.find("start") != std::string::npos)
-        {
-            Vector3 minB = obj.position - (obj.scale * 0.5f);
-            Vector3 maxB = obj.position + (obj.scale * 0.5f);
-            m_soloBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
-        }
-        else if (obj.tag == "MultiButton" || nameLower.find("multi") != std::string::npos)
-        {
-            Vector3 minB = obj.position - (obj.scale * 0.5f);
-            Vector3 maxB = obj.position + (obj.scale * 0.5f);
-            m_multiBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
-        }
-        else if (obj.tag == "ExitButton" || nameLower.find("exit") != std::string::npos)
-        {
-            Vector3 minB = obj.position - (obj.scale * 0.5f);
-            Vector3 maxB = obj.position + (obj.scale * 0.5f);
-            m_exitBtnRect = ProjectAABBToScreen(minB, maxB, view, projection, screenWidth, screenHeight);
-        }
-    }
-
-    auto mouseState = DirectX::Mouse::Get().GetState();
-    static DirectX::Mouse::ButtonStateTracker mouseTracker;
-    mouseTracker.Update(mouseState);
-
-    m_isSoloHovered = (mouseState.x >= m_soloBtnRect.left && mouseState.x <= m_soloBtnRect.right &&
-                       mouseState.y >= m_soloBtnRect.top && mouseState.y <= m_soloBtnRect.bottom);
-
-    m_isMultiHovered = (mouseState.x >= m_multiBtnRect.left && mouseState.x <= m_multiBtnRect.right &&
-                        mouseState.y >= m_multiBtnRect.top && mouseState.y <= m_multiBtnRect.bottom);
-
-    m_isExitHovered = (mouseState.x >= m_exitBtnRect.left && mouseState.x <= m_exitBtnRect.right &&
-                       mouseState.y >= m_exitBtnRect.top && mouseState.y <= m_exitBtnRect.bottom);
-
-    if (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED)
-    {
-        m_particleManager.SpawnClickParticles(static_cast<float>(mouseState.x), static_cast<float>(mouseState.y),
-                                              TitleStyleConstants::CLICK_PARTICLE_COUNT);
-
-        if (m_isSoloHovered)
-        {
-            gameContext.networkManager.Shutdown();
-            sceneController.RequestSwitch(SceneId::SelectScene);
-        }
-        else if (m_isMultiHovered)
-        {
-            sceneController.RequestSwitch(SceneId::LobbyScene);
-        }
-        else if (m_isExitHovered)
-        {
-            PostQuitMessage(0);
-        }
-    }
+    UpdateButtonStates(mouseState, view, projection, screenWidth, screenHeight);
+    HandleMouseClick(sceneController, gameContext, mouseState);
 }
 
-// レンダリング描画処理
-void TitleScene::Render(GameContext& gameContext)
+void TitleScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
+                                 const DirectX::SimpleMath::Vector3& cameraPos, const DirectX::SimpleMath::Matrix& view,
+                                 const DirectX::SimpleMath::Matrix& proj) const
 {
-    ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
-    ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
-
-    auto outputSize = gameContext.deviceResources.GetOutputSize();
-    float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
-    float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
-    float aspectRatio = screenWidth / screenHeight;
-
-    Vector3 cameraPos = Vector3(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS);
-    Matrix perspectiveView = Matrix::CreateLookAt(cameraPos, Vector3::Zero, Vector3::Up);
-    Matrix perspectiveProj =
-        Matrix::CreatePerspectiveFieldOfView(XMConvertToRadians(TitleConstants::DEFAULT_FOV_DEGREE), aspectRatio,
-                                             TitleConstants::CAMERA_NEAR_Z, TitleConstants::CAMERA_FAR_Z);
-
-    context->OMSetBlendState(gameContext.commonStates.Opaque(), nullptr, 0xFFFFFFFF);
-    context->OMSetDepthStencilState(gameContext.commonStates.DepthDefault(), 0);
-
     for (const auto& obj : m_placedObjects)
     {
         if (!obj.model)
+        {
             continue;
-
-        std::string tagLower = obj.tag;
-        std::string nameLower = obj.cmoFileName;
-        std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(), ::tolower);
-        std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
-
-        bool isSky = (tagLower.find("sky") != std::string::npos || nameLower.find("sky") != std::string::npos);
-
-        Matrix localWorld;
-        if (isSky)
-        {
-            localWorld = Matrix::CreateScale(obj.scale) * Matrix::CreateRotationX(XMConvertToRadians(obj.rotation.x)) *
-                         Matrix::CreateRotationY(XMConvertToRadians(obj.rotation.y)) *
-                         Matrix::CreateRotationZ(XMConvertToRadians(obj.rotation.z)) *
-                         Matrix::CreateTranslation(cameraPos);
-
-            context->RSSetState(gameContext.commonStates.CullNone());
         }
-        else
-        {
-            localWorld = Matrix::CreateScale(obj.scale) * Matrix::CreateRotationX(XMConvertToRadians(obj.rotation.x)) *
-                         Matrix::CreateRotationY(XMConvertToRadians(obj.rotation.y)) *
-                         Matrix::CreateRotationZ(XMConvertToRadians(obj.rotation.z)) *
-                         Matrix::CreateTranslation(obj.position);
 
-            context->RSSetState(gameContext.commonStates.CullCounterClockwise());
-        }
+        const std::string tagLower = ToLowerString(obj.tag);
+        const std::string nameLower = ToLowerString(obj.cmoFileName);
+        const bool isSky = (tagLower.find("sky") != std::string::npos || nameLower.find("sky") != std::string::npos);
+
+        const DirectX::SimpleMath::Vector3 translation = isSky ? cameraPos : obj.position;
+        const DirectX::SimpleMath::Matrix localWorld =
+            DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
+            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
+            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
+            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
+            DirectX::SimpleMath::Matrix::CreateTranslation(translation);
+
+        context->RSSetState(isSky ? states.CullNone() : states.CullCounterClockwise());
 
         for (auto& mesh : obj.model->meshes)
         {
             for (auto& part : mesh->meshParts)
             {
-                if (auto effect = std::dynamic_pointer_cast<IEffectLights>(part->effect))
+                if (auto effect = std::dynamic_pointer_cast<DirectX::IEffectLights>(part->effect))
                 {
                     effect->EnableDefaultLighting();
                 }
             }
         }
 
-        obj.model->Draw(context, gameContext.commonStates, localWorld, perspectiveView, perspectiveProj);
+        obj.model->Draw(context, states, localWorld, view, proj);
     }
+}
 
-    context->ClearDepthStencilView(gameContext.deviceResources.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-
-    Matrix orthoView =
-        Matrix::CreateLookAt(Vector3(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS), Vector3::Zero, Vector3::Up);
-    float orthoHeight = TitleConstants::ORTHO_HEIGHT;
-    float orthoWidth = orthoHeight * aspectRatio;
-    Matrix orthoProj = Matrix::CreateOrthographic(orthoWidth, orthoHeight, TitleConstants::CAMERA_NEAR_Z,
-                                                  TitleConstants::CAMERA_FAR_Z);
-
-    context->OMSetBlendState(gameContext.commonStates.AlphaBlend(), nullptr, 0xFFFFFFFF);
-    context->RSSetState(gameContext.commonStates.CullNone());
-    context->OMSetDepthStencilState(gameContext.commonStates.DepthRead(), 0);
-
+void TitleScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
+                                   const DirectX::SimpleMath::Matrix& orthoView,
+                                   const DirectX::SimpleMath::Matrix& orthoProj)
+{
     for (const auto& obj : m_placedObjects)
     {
         if (obj.model)
+        {
             continue;
+        }
 
-        std::string tagLower = obj.tag;
-        std::string nameLower = obj.cmoFileName;
-        std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(), ::tolower);
-        std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+        const std::string tagLower = ToLowerString(obj.tag);
+        const std::string nameLower = ToLowerString(obj.cmoFileName);
 
-        Matrix localWorld =
-            Matrix::CreateScale(obj.scale) * Matrix::CreateRotationX(XMConvertToRadians(obj.rotation.x)) *
-            Matrix::CreateRotationY(XMConvertToRadians(obj.rotation.y)) *
-            Matrix::CreateRotationZ(XMConvertToRadians(obj.rotation.z)) * Matrix::CreateTranslation(obj.position);
+        const DirectX::SimpleMath::Matrix localWorld =
+            DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
+            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
+            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
+            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
+            DirectX::SimpleMath::Matrix::CreateTranslation(obj.position);
 
-        auto tex = GetOrLoadTexture(device, obj.cmoFileName);
-
+        const auto tex = GetOrLoadTexture(device, obj.cmoFileName);
         if (tex)
         {
             m_effect->SetTexture(tex.Get());
@@ -352,11 +373,13 @@ void TitleScene::Render(GameContext& gameContext)
             m_effect->SetView(orthoView);
             m_effect->SetProjection(orthoProj);
 
-            bool isSolo = (tagLower.find("solo") != std::string::npos || nameLower.find("solo") != std::string::npos ||
-                           tagLower.find("start") != std::string::npos);
-            bool isMulti =
+            const bool isSolo =
+                (tagLower.find("solo") != std::string::npos || nameLower.find("solo") != std::string::npos ||
+                 tagLower.find("start") != std::string::npos);
+            const bool isMulti =
                 (tagLower.find("multi") != std::string::npos || nameLower.find("multi") != std::string::npos);
-            bool isExit = (tagLower.find("exit") != std::string::npos || nameLower.find("exit") != std::string::npos);
+            const bool isExit =
+                (tagLower.find("exit") != std::string::npos || nameLower.find("exit") != std::string::npos);
 
             if ((isSolo && m_isSoloHovered) || (isMulti && m_isMultiHovered) || (isExit && m_isExitHovered))
             {
@@ -373,6 +396,45 @@ void TitleScene::Render(GameContext& gameContext)
             DrawQuadWithPrimitiveBatch(context, localWorld);
         }
     }
+}
+
+// レンダリング描画処理
+void TitleScene::Render(GameContext& gameContext)
+{
+    ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
+    ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
+
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
+    const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
+    const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
+    const float aspectRatio = screenWidth / screenHeight;
+
+    const DirectX::SimpleMath::Vector3 cameraPos(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS);
+    const DirectX::SimpleMath::Matrix perspectiveView = DirectX::SimpleMath::Matrix::CreateLookAt(
+        cameraPos, DirectX::SimpleMath::Vector3::Zero, DirectX::SimpleMath::Vector3::Up);
+    const DirectX::SimpleMath::Matrix perspectiveProj = DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(
+        DirectX::XMConvertToRadians(TitleConstants::DEFAULT_FOV_DEGREE), aspectRatio, TitleConstants::CAMERA_NEAR_Z,
+        TitleConstants::CAMERA_FAR_Z);
+
+    context->OMSetBlendState(gameContext.commonStates.Opaque(), nullptr, 0xFFFFFFFF);
+    context->OMSetDepthStencilState(gameContext.commonStates.DepthDefault(), 0);
+
+    Render3DObjects(context, gameContext.commonStates, cameraPos, perspectiveView, perspectiveProj);
+
+    context->ClearDepthStencilView(gameContext.deviceResources.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+    const DirectX::SimpleMath::Matrix orthoView = DirectX::SimpleMath::Matrix::CreateLookAt(
+        cameraPos, DirectX::SimpleMath::Vector3::Zero, DirectX::SimpleMath::Vector3::Up);
+    const float orthoHeight = TitleConstants::ORTHO_HEIGHT;
+    const float orthoWidth = orthoHeight * aspectRatio;
+    const DirectX::SimpleMath::Matrix orthoProj = DirectX::SimpleMath::Matrix::CreateOrthographic(
+        orthoWidth, orthoHeight, TitleConstants::CAMERA_NEAR_Z, TitleConstants::CAMERA_FAR_Z);
+
+    context->OMSetBlendState(gameContext.commonStates.AlphaBlend(), nullptr, 0xFFFFFFFF);
+    context->RSSetState(gameContext.commonStates.CullNone());
+    context->OMSetDepthStencilState(gameContext.commonStates.DepthRead(), 0);
+
+    Render2DUIButtons(device, context, orthoView, orthoProj);
 
     m_particleManager.Render(context, screenWidth, screenHeight, gameContext.commonStates);
 
