@@ -5,25 +5,29 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "TurnManager.h"
-#include "GameLogManager.h"
-#include <vector>
 #include <algorithm>
+#include <vector>
+#include "GameLogManager.h"
 
+// ============================================================================
+// AI行動ログ差分検出ヘルパー
+// ============================================================================
 namespace
 {
     // AI行動ログの差分検出用コマ状態スナップショット
     struct PieceSnapshot
     {
-        int x = -1, y = -1;
-        PlayerType owner = PlayerType::Player1;
-        PieceType type = PieceType::Pawn;
-        int topFace = 0;
+        int x = -1;                             // 格子X座標
+        int y = -1;                             // 格子Y座標
+        PlayerType owner = PlayerType::Player1; // 所有プレイヤー
+        PieceType type = PieceType::Pawn;       // コマ種別
+        int topFace = 0;                        // 上面出目
     };
 
     // 現在の盤面上に生存している全コマの座標・所有者・種別・上面出目をスナップショットとして取得する
     std::vector<PieceSnapshot> CaptureBoardSnapshot(const DiceBattleGame& gameLogic)
     {
-        std::vector<PieceSnapshot> list;
+        std::vector<PieceSnapshot> list = {};
         for (const auto& p : gameLogic.GetPieces())
         {
             if (p.isActive)
@@ -59,7 +63,10 @@ namespace
     void LogAIMoveDiff(const std::vector<PieceSnapshot>& boardBefore, const std::vector<PieceSnapshot>& boardAfter,
                        int stepsAfter, GameLogManager& logManager)
     {
-        PieceSnapshot movedFrom = {}, movedTo = {}, defeatedPlayer = {}, dummy = {};
+        PieceSnapshot movedFrom = {};
+        PieceSnapshot movedTo = {};
+        PieceSnapshot defeatedPlayer = {};
+        PieceSnapshot dummy = {};
 
         // 移動前に存在し移動後に同座標から消えた自コマを「移動元」、移動後に新たに出現した自コマを「移動先」と特定
         for (const auto& b : boardBefore)
@@ -112,7 +119,6 @@ namespace
     }
 }
 
-// 開始ターンプレイヤーおよび初期手数を設定し、テロップタイマーと履歴値を初期化する
 void TurnManager::Initialize(PlayerType initialTurn, int initialTurnCount)
 {
     m_previousTurn = initialTurn;
@@ -122,16 +128,16 @@ void TurnManager::Initialize(PlayerType initialTurn, int initialTurnCount)
     m_noticeTimer = 0.0f;
 }
 
-// 通知テロップのテキストと表示時間をセットし、ログマネージャーが指定されていればログにも記録する
 void TurnManager::TriggerNotice(const std::wstring& text, float duration, GameLogManager* logManager)
 {
     m_noticeText = text;
     m_noticeMaxTime = m_noticeTimer = duration;
     if (logManager)
+    {
         logManager->AddLog(text.c_str());
+    }
 }
 
-// 通知テロップの残り表示時間タイマーを更新し、0未満にならないようクランプする
 void TurnManager::UpdateNoticeTimer(float dt)
 {
     if (m_noticeTimer > 0.0f)
@@ -140,16 +146,16 @@ void TurnManager::UpdateNoticeTimer(float dt)
     }
 }
 
-// 前フレームの手番プレイヤーと現在の手番プレイヤーを比較し、切り替わっていれば true を返す
 bool TurnManager::HasTurnChanged(PlayerType currentTurn)
 {
     if (currentTurn == m_previousTurn)
+    {
         return false;
+    }
     m_previousTurn = currentTurn;
     return true;
 }
 
-// オフライン対戦時にCPU（2P）のAI思考を更新し、歩数消費が発生した瞬間に盤面差分から行動ログを出力する
 void TurnManager::UpdateOfflineAITurn(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, GameLogManager& logManager)
 {
     const int stepsBefore = gameLogic.GetRemainingSteps();
@@ -160,13 +166,13 @@ void TurnManager::UpdateOfflineAITurn(float dt, DiceBattleGame& gameLogic, DiceB
     const int stepsAfter = gameLogic.GetRemainingSteps();
     m_lastKnownSteps = stepsAfter;
 
+    // 歩数消費が発生した瞬間に盤面差分からAIの行動ログを出力する
     if (stepsAfter < stepsBefore && stepsBefore > 0)
     {
         LogAIMoveDiff(boardBefore, CaptureBoardSnapshot(gameLogic), stepsAfter, logManager);
     }
 }
 
-// 累計手数が進行した瞬間かつ決着前であれば、現在の進行手数と双方の陣地マス数をログへ出力する
 void TurnManager::LogTurnCompletionIfNeeded(const DiceBattleGame& gameLogic, GameLogManager& logManager)
 {
     const int nowTurnCount = gameLogic.GetCurrentTurnCount();
@@ -179,7 +185,6 @@ void TurnManager::LogTurnCompletionIfNeeded(const DiceBattleGame& gameLogic, Gam
     m_lastKnownTurnCount = nowTurnCount;
 }
 
-// 毎フレームのテロップ時間更新・手番交代検知・CPUダイス結果ログ・AI思考更新・戦況ログを一括実行する
 void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, GameLogManager& logManager,
                          bool isNetworkConnected, PlayerType myPlayerType)
 {

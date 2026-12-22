@@ -5,14 +5,17 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "NetworkSyncCoordinator.h"
-#include "GameContext.h"
+#include <string>
 #include "DiceBattleGame.h"
 #include "FirstTurnController.h"
+#include "GameContext.h"
 #include "GameLogManager.h"
 #include "PieceMovementController.h"
 #include "TurnManager.h"
-#include <string>
 
+// ============================================================================
+// ネットワーク同期定数定義
+// ============================================================================
 namespace
 {
     constexpr uint8_t PLAYER_ROLE_HOST = 1;           // ホスト（1P）のロール番号
@@ -62,6 +65,7 @@ void NetworkSyncCoordinator::HandleOnMovePiece(GameContext& gameContext, DiceBat
 {
     const bool isHost = (gameContext.networkManager.GetAssignedPlayerType() == PLAYER_ROLE_HOST);
 
+    // ダイス演出の完了前に移動パケットが到着した場合は即座に出目を確定させて整合性を保つ
     if (gameLogic.IsWaitingForRoll())
     {
         const int pendingSteps = gameLogic.GetTargetFixedSteps();

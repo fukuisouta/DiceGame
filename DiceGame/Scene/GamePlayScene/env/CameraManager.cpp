@@ -20,30 +20,34 @@ void CameraManager::Initialize(float defaultPitch, float defaultDistance, const 
     m_isTopDownView = false;
 }
 
+//--------------------------------------------------------------------------------------
+// JSONからの初期カメラ設定読み込み
+//--------------------------------------------------------------------------------------
 bool CameraManager::LoadFromJson(const std::string& filePath)
 {
-    std::ifstream camFile(filePath);
-    if (!camFile.is_open())
+    std::ifstream cameraFile(filePath);
+    if (!cameraFile.is_open())
     {
         return false;
     }
 
     try
     {
-        nlohmann::json j = {};
-        camFile >> j;
-        if (j.contains("distance"))
+        nlohmann::json configJson = {};
+        cameraFile >> configJson;
+        if (configJson.contains("distance"))
         {
-            SetDistance(j["distance"].get<float>());
+            SetDistance(configJson["distance"].get<float>());
         }
-        if (j.contains("pitch"))
+        if (configJson.contains("pitch"))
         {
-            SetPitch(j["pitch"].get<float>());
+            SetPitch(configJson["pitch"].get<float>());
         }
-        if (j.contains("target"))
+        if (configJson.contains("target"))
         {
-            const DirectX::SimpleMath::Vector3 target(j["target"]["x"].get<float>(), j["target"]["y"].get<float>(),
-                                                      j["target"]["z"].get<float>());
+            const DirectX::SimpleMath::Vector3 target(configJson["target"]["x"].get<float>(),
+                                                      configJson["target"]["y"].get<float>(),
+                                                      configJson["target"]["z"].get<float>());
             SetTarget(target);
         }
         return true;
@@ -54,33 +58,38 @@ bool CameraManager::LoadFromJson(const std::string& filePath)
     }
 }
 
-void CameraManager::UpdateDebugControls(float dt, const DirectX::Keyboard::State& kbState)
+//--------------------------------------------------------------------------------------
+// デバッグ操作・補間・カメラ座標更新
+//--------------------------------------------------------------------------------------
+void CameraManager::UpdateDebugControls(float deltaTime, const DirectX::Keyboard::State& keyboardState)
 {
-    const float cameraSpeed = CameraManagerConstants::DEBUG_MOVE_SPEED_DISTANCE * dt;
-    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::I))
+    const float distanceStep = CameraManagerConstants::DEBUG_MOVE_SPEED_DISTANCE * deltaTime;
+    if (keyboardState.IsKeyDown(DirectX::Keyboard::Keys::I))
     {
-        m_cameraDistance -= cameraSpeed;
+        m_cameraDistance -= distanceStep;
     }
-    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::K))
+    if (keyboardState.IsKeyDown(DirectX::Keyboard::Keys::K))
     {
-        m_cameraDistance += cameraSpeed;
+        m_cameraDistance += distanceStep;
     }
-    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::U))
+    if (keyboardState.IsKeyDown(DirectX::Keyboard::Keys::U))
     {
-        m_cameraPitch += CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
+        m_cameraPitch += CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * deltaTime;
     }
-    if (kbState.IsKeyDown(DirectX::Keyboard::Keys::J))
+    if (keyboardState.IsKeyDown(DirectX::Keyboard::Keys::J))
     {
-        m_cameraPitch -= CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * dt;
+        m_cameraPitch -= CameraManagerConstants::DEBUG_MOVE_SPEED_PITCH * deltaTime;
     }
 }
 
-void CameraManager::InterpolateAndClampAngles(float dt, bool isCtrlPressed)
+void CameraManager::InterpolateAndClampAngles(float deltaTime, bool isCtrlPressed)
 {
+    // Ctrl押下中の手動デバッグ操作と衝突しないよう、通常時のみ目標角度へ補間する
     if (!isCtrlPressed)
     {
-        m_cameraPitch += (m_targetPitch - m_cameraPitch) * CameraManagerConstants::INTERPOLATION_SPEED * dt;
-        m_cameraDistance += (m_targetDistance - m_cameraDistance) * CameraManagerConstants::INTERPOLATION_SPEED * dt;
+        m_cameraPitch += (m_targetPitch - m_cameraPitch) * CameraManagerConstants::INTERPOLATION_SPEED * deltaTime;
+        m_cameraDistance +=
+            (m_targetDistance - m_cameraDistance) * CameraManagerConstants::INTERPOLATION_SPEED * deltaTime;
     }
 
     m_cameraDistance =
@@ -90,34 +99,38 @@ void CameraManager::InterpolateAndClampAngles(float dt, bool isCtrlPressed)
 
 void CameraManager::UpdateCameraEyePosition(bool isClient)
 {
-    const float radPitch = DirectX::XMConvertToRadians(m_cameraPitch);
+    const float pitchRadians = DirectX::XMConvertToRadians(m_cameraPitch);
+    // 2P（クライアント）側は自陣が手前に来るようZ符号を反転して配置する
     const float zSign = isClient ? 1.0f : -1.0f;
 
     m_cameraEye.x = m_cameraTarget.x;
-    m_cameraEye.y = m_cameraTarget.y + m_cameraDistance * std::sin(radPitch);
-    m_cameraEye.z = m_cameraTarget.z + (zSign * m_cameraDistance * std::cos(radPitch));
+    m_cameraEye.y = m_cameraTarget.y + m_cameraDistance * std::sin(pitchRadians);
+    m_cameraEye.z = m_cameraTarget.z + (zSign * m_cameraDistance * std::cos(pitchRadians));
 }
 
-void CameraManager::Update(float dt, const DirectX::Keyboard::State& kbState,
-                           const DirectX::Keyboard::KeyboardStateTracker& kbTracker, bool isClient)
+void CameraManager::Update(float deltaTime, const DirectX::Keyboard::State& keyboardState,
+                           const DirectX::Keyboard::KeyboardStateTracker& keyboardTracker, bool isClient)
 {
-    const bool isCtrlPressed = kbState.IsKeyDown(DirectX::Keyboard::Keys::LeftControl) ||
-                               kbState.IsKeyDown(DirectX::Keyboard::Keys::RightControl);
+    const bool isCtrlPressed = keyboardState.IsKeyDown(DirectX::Keyboard::Keys::LeftControl) ||
+                               keyboardState.IsKeyDown(DirectX::Keyboard::Keys::RightControl);
 
     if (isCtrlPressed)
     {
-        UpdateDebugControls(dt, kbState);
+        UpdateDebugControls(deltaTime, keyboardState);
     }
 
-    if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::C))
+    if (keyboardTracker.IsKeyPressed(DirectX::Keyboard::Keys::C))
     {
         ToggleView();
     }
 
-    InterpolateAndClampAngles(dt, isCtrlPressed);
+    InterpolateAndClampAngles(deltaTime, isCtrlPressed);
     UpdateCameraEyePosition(isClient);
 }
 
+//--------------------------------------------------------------------------------------
+// 行列生成・スクリーン座標からのレイ算出
+//--------------------------------------------------------------------------------------
 DirectX::SimpleMath::Matrix CameraManager::GetViewMatrix() const
 {
     return DirectX::SimpleMath::Matrix::CreateLookAt(m_cameraEye, m_cameraTarget,
@@ -127,15 +140,15 @@ DirectX::SimpleMath::Matrix CameraManager::GetViewMatrix() const
 DirectX::SimpleMath::Matrix CameraManager::GetProjectionMatrix(float screenWidth, float screenHeight, float fovDeg,
                                                                float nearPlane, float farPlane) const
 {
-    const float aspect =
+    const float aspectRatio =
         (screenHeight > 0.0f) ? (screenWidth / screenHeight) : CameraManagerConstants::DEFAULT_ASPECT_RATIO;
-    return DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(DirectX::XMConvertToRadians(fovDeg), aspect,
+    return DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(DirectX::XMConvertToRadians(fovDeg), aspectRatio,
                                                                      nearPlane, farPlane);
 }
 
 void CameraManager::ScreenPointToRay(int screenX, int screenY, float screenWidth, float screenHeight,
                                      DirectX::SimpleMath::Vector3& outOrigin,
-                                     DirectX::SimpleMath::Vector3& outDir) const
+                                     DirectX::SimpleMath::Vector3& outDirection) const
 {
     const DirectX::SimpleMath::Viewport viewport(0.0f, 0.0f, screenWidth, screenHeight);
     const DirectX::SimpleMath::Matrix view = GetViewMatrix();
@@ -149,6 +162,6 @@ void CameraManager::ScreenPointToRay(int screenX, int screenY, float screenWidth
                            proj, view, DirectX::SimpleMath::Matrix::Identity);
 
     outOrigin = nearPoint;
-    outDir = farPoint - nearPoint;
-    outDir.Normalize();
+    outDirection = farPoint - nearPoint;
+    outDirection.Normalize();
 }

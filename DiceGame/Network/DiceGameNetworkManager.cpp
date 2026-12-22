@@ -8,6 +8,9 @@
 #include <cstring>
 #include <utility>
 
+//--------------------------------------------------------------------------------------
+// 切断処理（基底クラスの通信破棄とゲーム固有情報の初期化をまとめて行う）
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::ForceDisconnect()
 {
     NetworkManager::ForceDisconnect();
@@ -15,99 +18,104 @@ void DiceGameNetworkManager::ForceDisconnect()
     m_opponentName = "Opponent";
 }
 
+//--------------------------------------------------------------------------------------
+// 自プレイヤー表示名の設定
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::SetLocalPlayerName(const std::string& name)
 {
     m_localPlayerName = name.empty() ? "Player" : name;
 }
 
+//--------------------------------------------------------------------------------------
+// ルーム管理パケット送信ヘルパー群
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::SendCreateRoom(uint8_t gameMode, bool isPrivate, const std::string& password)
 {
-    MsgCreateRoom pkt = {};
-    pkt.header.size = sizeof(MsgCreateRoom);
-    pkt.header.type = PacketType::CS_CreateRoom;
-    pkt.gameMode = gameMode;
-    pkt.isPrivate = isPrivate ? DiceNetworkConstants::FLAG_PRIVATE_ROOM : DiceNetworkConstants::FLAG_PUBLIC_ROOM;
-    strncpy_s(pkt.password, sizeof(pkt.password), password.c_str(), _TRUNCATE);
-    strncpy_s(pkt.hostName, sizeof(pkt.hostName), m_localPlayerName.c_str(), _TRUNCATE);
-    SendPacket(&pkt, sizeof(pkt));
+    MsgCreateRoom createRoomPacket = {};
+    createRoomPacket.header.size = sizeof(MsgCreateRoom);
+    createRoomPacket.header.type = PacketType::CS_CreateRoom;
+    createRoomPacket.gameMode = gameMode;
+    createRoomPacket.isPrivate =
+        isPrivate ? DiceNetworkConstants::FLAG_PRIVATE_ROOM : DiceNetworkConstants::FLAG_PUBLIC_ROOM;
+
+    // バッファ溢れと終端文字欠落を防ぐため _TRUNCATE 指定で安全にコピーする
+    strncpy_s(createRoomPacket.password, sizeof(createRoomPacket.password), password.c_str(), _TRUNCATE);
+    strncpy_s(createRoomPacket.hostName, sizeof(createRoomPacket.hostName), m_localPlayerName.c_str(), _TRUNCATE);
+    SendPacket(&createRoomPacket, sizeof(createRoomPacket));
 }
 
 void DiceGameNetworkManager::SendCancelRoom()
 {
-    PacketHeader pkt = {};
-    pkt.size = sizeof(PacketHeader);
-    pkt.type = PacketType::CS_CancelRoom;
-    SendPacket(&pkt, sizeof(pkt));
+    PacketHeader cancelPacket = {};
+    cancelPacket.size = sizeof(PacketHeader);
+    cancelPacket.type = PacketType::CS_CancelRoom;
+    SendPacket(&cancelPacket, sizeof(cancelPacket));
 }
 
 void DiceGameNetworkManager::SendRequestRoomList()
 {
-    PacketHeader pkt = {};
-    pkt.size = sizeof(PacketHeader);
-    pkt.type = PacketType::CS_RequestRoomList;
-    SendPacket(&pkt, sizeof(pkt));
+    PacketHeader requestPacket = {};
+    requestPacket.size = sizeof(PacketHeader);
+    requestPacket.type = PacketType::CS_RequestRoomList;
+    SendPacket(&requestPacket, sizeof(requestPacket));
 }
 
 void DiceGameNetworkManager::SendJoinRoom(uint32_t roomId, const std::string& password)
 {
-    MsgJoinRoom pkt = {};
-    pkt.header.size = sizeof(MsgJoinRoom);
-    pkt.header.type = PacketType::CS_JoinRoom;
-    pkt.roomId = roomId;
-    strncpy_s(pkt.password, sizeof(pkt.password), password.c_str(), _TRUNCATE);
-    strncpy_s(pkt.guestName, sizeof(pkt.guestName), m_localPlayerName.c_str(), _TRUNCATE);
-    SendPacket(&pkt, sizeof(pkt));
+    MsgJoinRoom joinRoomPacket = {};
+    joinRoomPacket.header.size = sizeof(MsgJoinRoom);
+    joinRoomPacket.header.type = PacketType::CS_JoinRoom;
+    joinRoomPacket.roomId = roomId;
+
+    strncpy_s(joinRoomPacket.password, sizeof(joinRoomPacket.password), password.c_str(), _TRUNCATE);
+    strncpy_s(joinRoomPacket.guestName, sizeof(joinRoomPacket.guestName), m_localPlayerName.c_str(), _TRUNCATE);
+    SendPacket(&joinRoomPacket, sizeof(joinRoomPacket));
 }
 
+//--------------------------------------------------------------------------------------
+// ゲーム内パケット送信ヘルパー群
+//--------------------------------------------------------------------------------------
 bool DiceGameNetworkManager::SendFirstTurnRoll(int rollValue)
 {
-    MsgFirstTurnRoll msg = {};
-    msg.header.size = sizeof(MsgFirstTurnRoll);
-    msg.header.type = PacketType::CS_FirstTurnRoll;
-    msg.rollValue = rollValue;
-    return SendPacket(&msg, sizeof(msg));
+    MsgFirstTurnRoll message = {};
+    message.header.size = sizeof(MsgFirstTurnRoll);
+    message.header.type = PacketType::CS_FirstTurnRoll;
+    message.rollValue = rollValue;
+    return SendPacket(&message, sizeof(message));
 }
 
 bool DiceGameNetworkManager::SendDiceResult(int steps)
 {
-    MsgDiceResult msg = {};
-    msg.header.size = sizeof(MsgDiceResult);
-    msg.header.type = PacketType::SC_DiceResult;
-    msg.steps = steps;
-    return SendPacket(&msg, sizeof(msg));
+    MsgDiceResult message = {};
+    message.header.size = sizeof(MsgDiceResult);
+    message.header.type = PacketType::SC_DiceResult;
+    message.steps = steps;
+    return SendPacket(&message, sizeof(message));
 }
 
 bool DiceGameNetworkManager::SendMovePiece(int fromX, int fromY, int toX, int toY)
 {
-    MsgMovePiece msg = {};
-    msg.header.size = sizeof(MsgMovePiece);
-    msg.header.type = PacketType::CS_MovePiece;
-    msg.fromX = fromX;
-    msg.fromY = fromY;
-    msg.toX = toX;
-    msg.toY = toY;
-    return SendPacket(&msg, sizeof(msg));
-}
-
-bool DiceGameNetworkManager::SendSkillUse(uint8_t skillType, int targetX, int targetY)
-{
-    MsgSkillUse msg = {};
-    msg.header.size = sizeof(MsgSkillUse);
-    msg.header.type = PacketType::CS_SkillUse;
-    msg.skillType = skillType;
-    msg.targetX = targetX;
-    msg.targetY = targetY;
-    return SendPacket(&msg, sizeof(msg));
+    MsgMovePiece message = {};
+    message.header.size = sizeof(MsgMovePiece);
+    message.header.type = PacketType::CS_MovePiece;
+    message.fromX = fromX;
+    message.fromY = fromY;
+    message.toX = toX;
+    message.toY = toY;
+    return SendPacket(&message, sizeof(message));
 }
 
 bool DiceGameNetworkManager::SendEndTurn()
 {
-    PacketHeader msg = {};
-    msg.size = sizeof(PacketHeader);
-    msg.type = PacketType::CS_EndTurn;
-    return SendPacket(&msg, sizeof(msg));
+    PacketHeader message = {};
+    message.size = sizeof(PacketHeader);
+    message.type = PacketType::CS_EndTurn;
+    return SendPacket(&message, sizeof(message));
 }
 
+//--------------------------------------------------------------------------------------
+// 受信キュー内の全パケットを順番に取り出して処理
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::DispatchPackets()
 {
     Update();
@@ -119,6 +127,9 @@ void DiceGameNetworkManager::DispatchPackets()
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 単一パケットの種別判定とハンドラ呼び出し
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::DispatchSinglePacket(const std::vector<uint8_t>& packet)
 {
     if (packet.size() < sizeof(PacketHeader))
@@ -126,7 +137,7 @@ void DiceGameNetworkManager::DispatchSinglePacket(const std::vector<uint8_t>& pa
         return;
     }
 
-    const PacketHeader* header = reinterpret_cast<const PacketHeader*>(packet.data());
+    const auto* header = reinterpret_cast<const PacketHeader*>(packet.data());
 
     switch (header->type)
     {
@@ -153,19 +164,19 @@ void DiceGameNetworkManager::DispatchSinglePacket(const std::vector<uint8_t>& pa
             }
             break;
 
-        case PacketType::CS_SkillUse:
-            HandleSkillUsePacket(packet);
-            break;
-
         case PacketType::SC_WorldSync:
             HandleWorldSyncPacket(packet);
             break;
 
         default:
+            // ロビー画面側などで未登録のパケット種別は無視する
             break;
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 個別パケットハンドラ群（キャスト前に必ず最小バイト長を検証して不正アクセスを防ぐ）
+//--------------------------------------------------------------------------------------
 void DiceGameNetworkManager::HandleMatchStartPacket(const std::vector<uint8_t>& packet)
 {
     if (packet.size() < sizeof(MsgMatchStart))
@@ -173,9 +184,10 @@ void DiceGameNetworkManager::HandleMatchStartPacket(const std::vector<uint8_t>& 
         return;
     }
 
-    const auto* msg = reinterpret_cast<const MsgMatchStart*>(packet.data());
-    m_assignedPlayerType = msg->assignedPlayerType;
-    m_opponentName = msg->opponentName;
+    const auto* message = reinterpret_cast<const MsgMatchStart*>(packet.data());
+    m_assignedPlayerType = message->assignedPlayerType;
+    m_opponentName = message->opponentName;
+
     if (m_onMatchStart)
     {
         m_onMatchStart(m_assignedPlayerType);
@@ -189,8 +201,8 @@ void DiceGameNetworkManager::HandleFirstTurnResultPacket(const std::vector<uint8
         return;
     }
 
-    const auto* msg = reinterpret_cast<const MsgFirstTurnResult*>(packet.data());
-    m_onFirstTurnResult(msg->p1Roll, msg->p2Roll, msg->firstPlayer);
+    const auto* message = reinterpret_cast<const MsgFirstTurnResult*>(packet.data());
+    m_onFirstTurnResult(message->p1Roll, message->p2Roll, message->firstPlayer);
 }
 
 void DiceGameNetworkManager::HandleDiceResultPacket(const std::vector<uint8_t>& packet) const
@@ -200,8 +212,8 @@ void DiceGameNetworkManager::HandleDiceResultPacket(const std::vector<uint8_t>& 
         return;
     }
 
-    const auto* msg = reinterpret_cast<const MsgDiceResult*>(packet.data());
-    m_onDiceResult(msg->steps);
+    const auto* message = reinterpret_cast<const MsgDiceResult*>(packet.data());
+    m_onDiceResult(message->steps);
 }
 
 void DiceGameNetworkManager::HandleMovePiecePacket(const std::vector<uint8_t>& packet) const
@@ -211,19 +223,8 @@ void DiceGameNetworkManager::HandleMovePiecePacket(const std::vector<uint8_t>& p
         return;
     }
 
-    const auto* msg = reinterpret_cast<const MsgMovePiece*>(packet.data());
-    m_onMovePiece(msg->fromX, msg->fromY, msg->toX, msg->toY);
-}
-
-void DiceGameNetworkManager::HandleSkillUsePacket(const std::vector<uint8_t>& packet) const
-{
-    if (!m_onSkillUse || packet.size() < sizeof(MsgSkillUse))
-    {
-        return;
-    }
-
-    const auto* msg = reinterpret_cast<const MsgSkillUse*>(packet.data());
-    m_onSkillUse(msg->skillType, msg->targetX, msg->targetY);
+    const auto* message = reinterpret_cast<const MsgMovePiece*>(packet.data());
+    m_onMovePiece(message->fromX, message->fromY, message->toX, message->toY);
 }
 
 void DiceGameNetworkManager::HandleWorldSyncPacket(const std::vector<uint8_t>& packet) const
@@ -233,6 +234,6 @@ void DiceGameNetworkManager::HandleWorldSyncPacket(const std::vector<uint8_t>& p
         return;
     }
 
-    const auto* msg = reinterpret_cast<const MsgWorldSync*>(packet.data());
-    m_onWorldSync(*msg);
+    const auto* message = reinterpret_cast<const MsgWorldSync*>(packet.data());
+    m_onWorldSync(*message);
 }

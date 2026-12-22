@@ -7,6 +7,9 @@
 #include "AdvanceModeCoordinator.h"
 #include "../Base/GamePlaySceneBase.h"
 
+//--------------------------------------------------------------------------------------
+// ローカルプレイヤーの操作ターン判定
+//--------------------------------------------------------------------------------------
 bool AdvanceModeCoordinator::IsMyTurn(const GameContext& gameContext, const DiceBattleGame& gameLogic) const
 {
     if (!gameContext.networkManager.IsConnected())
@@ -20,6 +23,9 @@ bool AdvanceModeCoordinator::IsMyTurn(const GameContext& gameContext, const Dice
            (assignedRole == AdvanceCoordinatorConstants::PLAYER_ROLE_SECOND && currentTurn == PlayerType::Player2);
 }
 
+//--------------------------------------------------------------------------------------
+// 接続状態に応じたロール判定・ログ初期化
+//--------------------------------------------------------------------------------------
 void AdvanceModeCoordinator::InitializeNetworkRole(const GameContext& gameContext, GamePlaySceneBase& scene)
 {
     if (gameContext.networkManager.IsConnected())
@@ -46,20 +52,23 @@ void AdvanceModeCoordinator::OnEnter(GameContext& gameContext, GamePlaySceneBase
     (void)movementController;
     (void)syncCoordinator;
 
-    // アドバンスモード（陣地塗り・スコア判定有効）をセットして初期マス塗装を反映
+    // 陣地塗り・スコア判定を有効化して初期配置マスの塗装を反映させる
     gameLogic.SetAdvanceMode(true);
     InitializeNetworkRole(gameContext, scene);
 }
 
-void AdvanceModeCoordinator::Update(float dt, GameContext& gameContext, GamePlaySceneBase& scene,
+void AdvanceModeCoordinator::Update(float deltaTime, GameContext& gameContext, GamePlaySceneBase& scene,
                                     DiceBattleGame& gameLogic, PieceMovementController& movementController,
                                     NetworkSyncCoordinator& syncCoordinator, ParticleManager& particleManager)
 {
-    (void)dt;
+    (void)deltaTime;
     (void)particleManager;
     UpdateOnlineTurnSync(gameContext, scene, gameLogic, movementController, syncCoordinator);
 }
 
+//--------------------------------------------------------------------------------------
+// オンライン対戦時のターン終了同期
+//--------------------------------------------------------------------------------------
 void AdvanceModeCoordinator::UpdateOnlineTurnSync(GameContext& gameContext, GamePlaySceneBase& scene,
                                                   DiceBattleGame& gameLogic,
                                                   PieceMovementController& movementController,
@@ -72,6 +81,7 @@ void AdvanceModeCoordinator::UpdateOnlineTurnSync(GameContext& gameContext, Game
 
     if (movementController.HasMovedThisTurn() && gameLogic.GetRemainingSteps() <= 0 && !gameLogic.IsAnyPieceMoving())
     {
+        // ホストが正本となる盤面状態を先送りしてからターン終了を通知する
         if (gameContext.networkManager.GetAssignedPlayerType() == AdvanceCoordinatorConstants::PLAYER_ROLE_FIRST)
         {
             syncCoordinator.SendHostWorldSync(gameContext, gameLogic);

@@ -9,9 +9,12 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
+//--------------------------------------------------------------------------------------
+// ローカルIPv4アドレス文字列の取得
+//--------------------------------------------------------------------------------------
 std::string GetLocalIPAddress()
 {
-    char hostName[NetworkConstants::HOSTNAME_BUFFER_SIZE] = {0};
+    char hostName[NetworkConstants::HOSTNAME_BUFFER_SIZE] = {};
     if (gethostname(hostName, sizeof(hostName)) == SOCKET_ERROR)
     {
         return NetworkConstants::DEFAULT_LOOPBACK_IP;
@@ -21,18 +24,18 @@ std::string GetLocalIPAddress()
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
-    addrinfo* res = nullptr;
-    if (getaddrinfo(hostName, nullptr, &hints, &res) != 0 || !res)
+    addrinfo* addressInfoList = nullptr;
+    if (getaddrinfo(hostName, nullptr, &hints, &addressInfoList) != 0 || !addressInfoList)
     {
         return NetworkConstants::DEFAULT_LOOPBACK_IP;
     }
 
-    char ipStr[INET_ADDRSTRLEN] = {0};
-    const sockaddr_in* sockaddrIpv4 = reinterpret_cast<const sockaddr_in*>(res->ai_addr);
-    inet_ntop(AF_INET, &(sockaddrIpv4->sin_addr), ipStr, sizeof(ipStr));
+    char ipAddressText[INET_ADDRSTRLEN] = {};
+    const sockaddr_in* ipv4Address = reinterpret_cast<const sockaddr_in*>(addressInfoList->ai_addr);
+    inet_ntop(AF_INET, &(ipv4Address->sin_addr), ipAddressText, sizeof(ipAddressText));
 
-    freeaddrinfo(res);
-    return std::string(ipStr);
+    freeaddrinfo(addressInfoList);
+    return std::string(ipAddressText);
 }
 
 NetworkManager::NetworkManager() = default;
@@ -42,23 +45,30 @@ NetworkManager::~NetworkManager()
     ForceDisconnect();
 }
 
+//--------------------------------------------------------------------------------------
+// WinSock2の初期化
+//--------------------------------------------------------------------------------------
 bool NetworkManager::Initialize()
 {
     WSADATA wsaData = {};
-    int result = WSAStartup(NetworkConstants::WSA_VERSION, &wsaData);
+    const int result = WSAStartup(NetworkConstants::WSA_VERSION, &wsaData);
     return (result == 0);
 }
 
-void NetworkManager::CloseSocket(SOCKET& sock)
+//--------------------------------------------------------------------------------------
+// ソケットの即時切断とリセット
+//--------------------------------------------------------------------------------------
+void NetworkManager::CloseSocket(SOCKET& socketHandle)
 {
-    if (sock != INVALID_SOCKET)
+    if (socketHandle != INVALID_SOCKET)
     {
-        // 即時リセット切断(RST)を行うためのlinger設定
-        linger ling = {1, 0};
-        setsockopt(sock, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&ling), sizeof(ling));
-        shutdown(sock, SD_BOTH);
-        closesocket(sock);
-        sock = INVALID_SOCKET;
+        // 終了処理でタイムアウト待ちにならないよう、RST（即時切断）を送るlinger設定を適用する
+        linger lingerOption = {1, 0};
+        setsockopt(socketHandle, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&lingerOption),
+                   sizeof(lingerOption));
+        shutdown(socketHandle, SD_BOTH);
+        closesocket(socketHandle);
+        socketHandle = INVALID_SOCKET;
     }
 }
 
@@ -80,16 +90,23 @@ void NetworkManager::Shutdown()
     ForceDisconnect();
 }
 
-void NetworkManager::SetNonBlocking(SOCKET sock)
+//--------------------------------------------------------------------------------------
+// ノンブロッキングモードおよび低遅延設定の適用
+//--------------------------------------------------------------------------------------
+void NetworkManager::SetNonBlocking(SOCKET socketHandle)
 {
     u_long nonBlockingMode = 1;
-    ioctlsocket(sock, FIONBIO, &nonBlockingMode);
+    ioctlsocket(socketHandle, FIONBIO, &nonBlockingMode);
 
-    // Nagleアルゴリズムを無効化してリアルタイム通信の遅延・引っかかりを解消
-    BOOL noDelay = TRUE;
-    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+    // 小さいゲーム操作パケットをまとめ送りさせないため、Nagleアルゴリズムを無効化する
+    BOOL disableNagle = TRUE;
+    setsockopt(socketHandle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&disableNagle),
+               sizeof(disableNagle));
 }
 
+//--------------------------------------------------------------------------------------
+// ホスト（サーバー）待機開始
+//--------------------------------------------------------------------------------------
 bool NetworkManager::StartHost(uint16_t port)
 {
     ForceDisconnect();
@@ -106,13 +123,15 @@ bool NetworkManager::StartHost(uint16_t port)
 
     SetNonBlocking(m_listenSocket);
 
-    sockaddr_in addr = {};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = INADDR_ANY;
+    sockaddr_in hostAddress = {};
+    hostAddress.sin_family = AF_INET;
+    hostAddress.sin_port = htons(port);
+    hostAddress.sin_addr.s_addr = INADDR_ANY;
 
-    if (bind(m_listenSocket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR ||
-        listen(m_listenSocket, NetworkConstants::LISTEN_BACKLOG) == SOCKET_ERROR)
+    const bool bindFailed =
+        (bind(m_listenSocket, reinterpret_cast<sockaddr*>(&hostAddress), sizeof(hostAddress)) == SOCKET_ERROR);
+    const bool listenFailed = (listen(m_listenSocket, NetworkConstants::LISTEN_BACKLOG) == SOCKET_ERROR);
+    if (bindFailed || listenFailed)
     {
         closesocket(m_listenSocket);
         m_listenSocket = INVALID_SOCKET;
@@ -124,6 +143,9 @@ bool NetworkManager::StartHost(uint16_t port)
     return true;
 }
 
+//--------------------------------------------------------------------------------------
+// クライアントとして指定ホストへ接続
+//--------------------------------------------------------------------------------------
 bool NetworkManager::ConnectToHost(const char* ipAddress, uint16_t port)
 {
     ForceDisconnect();
@@ -138,12 +160,12 @@ bool NetworkManager::ConnectToHost(const char* ipAddress, uint16_t port)
         return false;
     }
 
-    sockaddr_in addr = {};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    inet_pton(AF_INET, ipAddress, &addr.sin_addr);
+    sockaddr_in targetAddress = {};
+    targetAddress.sin_family = AF_INET;
+    targetAddress.sin_port = htons(port);
+    inet_pton(AF_INET, ipAddress, &targetAddress.sin_addr);
 
-    if (connect(m_peerSocket, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR)
+    if (connect(m_peerSocket, reinterpret_cast<sockaddr*>(&targetAddress), sizeof(targetAddress)) == SOCKET_ERROR)
     {
         closesocket(m_peerSocket);
         m_peerSocket = INVALID_SOCKET;
@@ -156,6 +178,9 @@ bool NetworkManager::ConnectToHost(const char* ipAddress, uint16_t port)
     return true;
 }
 
+//--------------------------------------------------------------------------------------
+// ホスト待機中のクライアント接続受け入れ
+//--------------------------------------------------------------------------------------
 void NetworkManager::AcceptPendingClient()
 {
     if (m_mode != Mode::Host || m_isConnected)
@@ -163,63 +188,74 @@ void NetworkManager::AcceptPendingClient()
         return;
     }
 
-    SOCKET clientSock = accept(m_listenSocket, nullptr, nullptr);
-    if (clientSock != INVALID_SOCKET)
+    SOCKET clientSocket = accept(m_listenSocket, nullptr, nullptr);
+    if (clientSocket != INVALID_SOCKET)
     {
-        m_peerSocket = clientSock;
+        m_peerSocket = clientSocket;
         SetNonBlocking(m_peerSocket);
         m_isConnected = true;
     }
 }
 
+//--------------------------------------------------------------------------------------
+// ソケットから受信バッファへの一括読み込み
+//--------------------------------------------------------------------------------------
 void NetworkManager::ReceiveSocketData()
 {
-    char buffer[NetworkConstants::RECV_BUFFER_SIZE] = {0};
+    char receiveChunk[NetworkConstants::RECV_BUFFER_SIZE] = {};
 
-    // ソケットに溜まっている受信データを空になるまで一気に読み切る
+    // ノンブロッキングのため、受信バッファが空（WSAEWOULDBLOCK）になるまで一気に読み切る
     while (true)
     {
-        int bytesRecv = recv(m_peerSocket, buffer, sizeof(buffer), 0);
-        if (bytesRecv > 0)
+        const int bytesReceived = recv(m_peerSocket, receiveChunk, sizeof(receiveChunk), 0);
+        if (bytesReceived > 0)
         {
-            m_recvBuffer.insert(m_recvBuffer.end(), buffer, buffer + bytesRecv);
+            m_recvBuffer.insert(m_recvBuffer.end(), receiveChunk, receiveChunk + bytesReceived);
+            continue;
         }
-        else if (bytesRecv == 0)
+
+        if (bytesReceived == 0)
         {
+            // 相手側が正常に切断した
             m_isConnected = false;
             break;
         }
-        else
+
+        const int errorCode = WSAGetLastError();
+        if (errorCode != WSAEWOULDBLOCK)
         {
-            int err = WSAGetLastError();
-            if (err != WSAEWOULDBLOCK)
-            {
-                m_isConnected = false;
-            }
-            break;
+            // 単純な「まだデータが届いていない」以外のエラーは切断として扱う
+            m_isConnected = false;
         }
+        break;
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 先頭2バイトのサイズヘッダに基づく完全パケット切り出し
+//--------------------------------------------------------------------------------------
 void NetworkManager::ExtractCompletePackets()
 {
-    // 受信バッファ先頭2バイト(uint16_t size)を基準に完全なパケットを切り出す
     while (m_recvBuffer.size() >= NetworkConstants::PACKET_SIZE_HEADER_BYTES)
     {
         uint16_t packetSize = 0;
         std::memcpy(&packetSize, m_recvBuffer.data(), sizeof(uint16_t));
 
+        // まだ1パケット分のデータが届き切っていない場合は次フレームの受信を待つ
         if (packetSize < NetworkConstants::PACKET_SIZE_HEADER_BYTES || m_recvBuffer.size() < packetSize)
         {
             break;
         }
 
-        std::vector<uint8_t> packet(m_recvBuffer.begin(), m_recvBuffer.begin() + packetSize);
-        m_incomingPackets.push_back(std::move(packet));
+        std::vector<uint8_t> completePacket(m_recvBuffer.begin(), m_recvBuffer.begin() + packetSize);
+        m_incomingPackets.push_back(std::move(completePacket));
         m_recvBuffer.erase(m_recvBuffer.begin(), m_recvBuffer.begin() + packetSize);
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 毎フレーム更新
+//--------------------------------------------------------------------------------------
 void NetworkManager::Update()
 {
     AcceptPendingClient();
@@ -231,6 +267,9 @@ void NetworkManager::Update()
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 指定バイト列の完全送信
+//--------------------------------------------------------------------------------------
 bool NetworkManager::SendPacket(const void* packetData, uint16_t size)
 {
     if (!m_isConnected || m_peerSocket == INVALID_SOCKET || size == 0)
@@ -238,35 +277,45 @@ bool NetworkManager::SendPacket(const void* packetData, uint16_t size)
         return false;
     }
 
-    const char* ptr = reinterpret_cast<const char*>(packetData);
-    uint16_t totalSent = 0;
-    while (totalSent < size)
+    const char* bytePointer = reinterpret_cast<const char*>(packetData);
+    uint16_t totalBytesSent = 0;
+
+    // 1回の send() で全量送れないことがあるため、指定サイズに達するまでループする
+    while (totalBytesSent < size)
     {
-        int sent = send(m_peerSocket, ptr + totalSent, size - totalSent, 0);
-        if (sent == SOCKET_ERROR)
+        const int bytesSent = send(m_peerSocket, bytePointer + totalBytesSent, size - totalBytesSent, 0);
+        if (bytesSent == SOCKET_ERROR)
         {
-            int err = WSAGetLastError();
-            if (err == WSAEWOULDBLOCK)
+            const int errorCode = WSAGetLastError();
+            if (errorCode == WSAEWOULDBLOCK)
             {
+                // 送信バッファが一時的に満杯のだけなので再試行する
                 continue;
             }
             return false;
         }
-        if (sent == 0)
+
+        if (bytesSent == 0)
         {
             return false;
         }
-        totalSent += static_cast<uint16_t>(sent);
+
+        totalBytesSent += static_cast<uint16_t>(bytesSent);
     }
+
     return true;
 }
 
+//--------------------------------------------------------------------------------------
+// 受信済みパケットの取り出し（FIFO）
+//--------------------------------------------------------------------------------------
 bool NetworkManager::PopPacket(std::vector<uint8_t>& outPacket)
 {
     if (m_incomingPackets.empty())
     {
         return false;
     }
+
     outPacket = std::move(m_incomingPackets.front());
     m_incomingPackets.erase(m_incomingPackets.begin());
     return true;

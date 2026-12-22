@@ -5,10 +5,10 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "DiceBattleGame.h"
-#include "Framework/SoundManager.h"
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include "Framework/SoundManager.h"
 
 namespace
 {
@@ -125,6 +125,9 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     AddPieceAt(8, 7, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
 }
 
+//--------------------------------------------------------------------------------------
+// ネットワーク同期パケット構築・反映
+//--------------------------------------------------------------------------------------
 void DiceBattleGame::BuildWorldSyncPacket(MsgWorldSync& outPacket) const
 {
     outPacket.header.size = sizeof(MsgWorldSync);
@@ -212,6 +215,9 @@ DirectX::SimpleMath::Vector3 DiceBattleGame::GridToWorldPosition(int gridX, int 
     return DirectX::SimpleMath::Vector3(x, DiceBattleConstants::PIECE_WORLD_Y, z);
 }
 
+//--------------------------------------------------------------------------------------
+// ターン開始・歩数ダイス投擲アニメーション
+//--------------------------------------------------------------------------------------
 void DiceBattleGame::StartTurn()
 {
     if (m_isGameOver || m_isWaitingForRoll || m_hasRolledThisTurn || m_remainingSteps > 0)
@@ -448,7 +454,9 @@ Dice* DiceBattleGame::FindTargetDiceInstance(int selectedX, int selectedY, int c
     return nullptr;
 }
 
-// マスの塗りカラー設定（アドバンスモード時のみ有効）
+//--------------------------------------------------------------------------------------
+// 陣地塗装・ターン進行・戦闘解決・勝敗判定
+//--------------------------------------------------------------------------------------
 void DiceBattleGame::PaintTile(int x, int y, PlayerType owner)
 {
     if (!m_isAdvanceMode)
@@ -467,7 +475,6 @@ void DiceBattleGame::PaintTile(int x, int y, PlayerType owner)
     m_tileColors[y][x] = (owner == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
 }
 
-// ターン交代およびMAX_TURNS到達時の勝敗判定
 void DiceBattleGame::AdvanceTurnAndCheckLimit()
 {
     if (m_currentTurn != m_firstTurnPlayer)
@@ -480,7 +487,6 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
 
             if (m_isAdvanceMode)
             {
-                // アドバンスモード：塗りマス数×1pt ＋ キル数×10pt で勝敗判定
                 const int p1Score = GetTotalScore(PlayerType::Player1);
                 const int p2Score = GetTotalScore(PlayerType::Player2);
 
@@ -501,7 +507,6 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
             }
             else
             {
-                // オリジナルモード：色塗りなしのため、残存歩兵数で勝敗判定
                 int p1Pawns = 0;
                 int p2Pawns = 0;
                 for (const auto& piece : m_pieces)
@@ -511,9 +516,13 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
                         continue;
                     }
                     if (piece.owner == PlayerType::Player1)
+                    {
                         p1Pawns++;
+                    }
                     else
+                    {
                         p2Pawns++;
+                    }
                 }
 
                 if (p1Pawns > p2Pawns)
@@ -574,10 +583,8 @@ void DiceBattleGame::StartPieceRollAnimation(BoardPiece& piece, int fromX, int f
 
     piece.startRot = currentRot;
     piece.targetRot = SnapToNearest90Degrees(currentRot * deltaRot);
-
     piece.startPos = GridToWorldPosition(fromX, fromY);
     piece.targetPos = GridToWorldPosition(toX, toY);
-
     piece.rotProgress = 0.0f;
 
     SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
@@ -591,12 +598,7 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
     }
 
     BoardPiece* attacker = GetPieceAt(fromX, fromY);
-    if (!attacker || attacker->owner != m_currentTurn)
-    {
-        return false;
-    }
-
-    if (attacker->rotProgress < 1.0f)
+    if (!attacker || attacker->owner != m_currentTurn || attacker->rotProgress < 1.0f)
     {
         return false;
     }
@@ -645,7 +647,6 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
     }
 
     m_remainingSteps--;
-
     if (m_remainingSteps <= 0)
     {
         AdvanceTurnAndCheckLimit();
@@ -734,6 +735,7 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
         m_killCounts[defender.owner]++;
     }
 }
+
 void DiceBattleGame::CheckGameEndConditions()
 {
     if (m_isGameOver)
@@ -743,7 +745,6 @@ void DiceBattleGame::CheckGameEndConditions()
 
     bool p1KingAlive = false;
     bool p2KingAlive = false;
-
     int p1NonKingCount = 0;
     int p2NonKingCount = 0;
 
@@ -856,6 +857,5 @@ void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, 
     piece.targetPos = initialPos;
 
     PaintTile(x, y, owner);
-
     m_pieces.push_back(piece);
 }

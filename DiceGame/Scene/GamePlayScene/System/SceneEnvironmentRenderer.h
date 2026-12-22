@@ -9,29 +9,31 @@
 #include <SimpleMath.h>
 #include <CommonStates.h>
 #include <Effects.h>
-#include <vector>
 #include <string>
+#include <vector>
 #include "Framework/ObjectData.h"
 #include "Framework/SceneSerializer.h"
 
 struct GameContext;
 class GamePlayUIController;
 
-// JSONレイアウトから読み込んだ背景3Dモデル・プリミティブの構築と描画を担うクラス
+// ============================================================================
+// 背景3Dモデル・プリミティブ構築および描画クラス
+// ============================================================================
 class SceneEnvironmentRenderer
 {
 public:
     SceneEnvironmentRenderer() = default;
     ~SceneEnvironmentRenderer() = default;
 
-    // JSONファイルから配置データを読み込み、3Dモデル生成およびカメラボタン座標を同期する
+    /// @brief JSONファイルから配置データを読み込み、3Dモデル生成およびカメラボタン座標を同期する
     void LoadFromJson(GameContext& gameContext, const std::string& filePath, GamePlayUIController& uiController);
 
-    // 読み込み済み背景オブジェクト一式の3D描画を行う
+    /// @brief 読み込み済み背景オブジェクト一式の3D描画を行う
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
                 const DirectX::SimpleMath::Matrix& proj) const;
 
-    // 読み込み済み背景オブジェクトリストをクリアする
+    /// @brief 読み込み済み背景オブジェクトリストをクリアする
     void Clear()
     {
         m_loadedObjects.clear();
@@ -40,16 +42,17 @@ public:
 private:
     using SceneObjectEntry = decltype(SceneData::objects)::value_type;
 
-    // タグ文字列（大文字小文字無視）がカメラオブジェクトを示すかを判定する
+    /// @brief タグ文字列（大文字小文字無視）がカメラオブジェクトを示すかを判定する
     static bool IsCameraTag(const std::string& tag);
 
-    // 単一の配置データからCMOモデルまたはプリミティブを構築しリストへ追加する
+    /// @brief 単一の配置データからCMOモデルまたはプリミティブを構築しリストへ追加する
     void CreatePlacedObject(ID3D11Device* device, ID3D11DeviceContext* context, DirectX::EffectFactory& fx,
                             const SceneObjectEntry& objData, GamePlayUIController& uiController, float orthoWidth,
                             float orthoHeight, float screenWidth, float screenHeight);
 
-    // 配置オブジェクトのスケール・回転・平行移動からワールド変換行列を算出する
+    /// @brief 配置オブジェクトのスケール・回転・平行移動からワールド変換行列を算出する
     static DirectX::SimpleMath::Matrix CalcObjectWorldMatrix(const PlacedObject& obj);
 
-    std::vector<PlacedObject> m_loadedObjects; // 読み込み済み背景オブジェクト一覧
+private:
+    std::vector<PlacedObject> m_loadedObjects = {}; // 読み込み済み背景オブジェクト一覧
 };

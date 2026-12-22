@@ -5,70 +5,81 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
+#include <algorithm>
 #include <d3d11.h>
 #include <wrl/client.h>
-#include <SimpleMath.h>
+#include <CommonStates.h>
+#include <Effects.h>
 #include <Mouse.h>
 #include <PrimitiveBatch.h>
+#include <SimpleMath.h>
 #include <VertexTypes.h>
-#include <Effects.h>
-#include <CommonStates.h>
-#include <algorithm>
 #include "Framework/ObjectData.h"
 
+// ============================================================================
 // カメラ切替UIボタン管理クラス
+// ============================================================================
 class CameraButton
 {
 public:
     CameraButton() = default;
     ~CameraButton() = default;
 
-    // テクスチャおよび初期化を行う関数
-    // 引数 device: Direct3D11デバイスポインタ
+    /// @brief テクスチャ読み込みおよび初期化を行う
+    /// @param device Direct3D11デバイスポインタ
     void Initialize(ID3D11Device* device);
 
-    // JSON配置オブジェクトからの座標領域設定を行う関数
-    // 引数 obj: 配置オブジェクト構造体, orthoWidth, orthoHeight: 正射影幅・高さ, screenWidth, screenHeight: 画面サイズ
+    /// @brief JSON配置オブジェクトからスクリーン座標のボタン矩形を算出して設定する
+    /// @param obj 配置オブジェクト構造体
+    /// @param orthoWidth 正射影幅
+    /// @param orthoHeight 正射影高さ
+    /// @param screenWidth 画面幅（px）
+    /// @param screenHeight 画面高さ（px）
     void SetFromPlacedObject(const PlacedObject& obj, float orthoWidth, float orthoHeight, float screenWidth,
                              float screenHeight);
 
-    // 外部から直接矩形領域（位置・サイズ）を設定する関数
-    // 引数 rect: 設定するRECT構造体
+    /// @brief 外部から直接ボタンの矩形領域（位置・サイズ）を設定する
+    /// @param rect 設定するRECT構造体
     void SetRect(const RECT& rect)
     {
         m_rect = rect;
         m_isCustomRectSet = true;
     }
 
-    // 毎フレームの更新（ホバー判定）を行う関数
-    // 引数 mouseState: マウス状態, screenWidth, screenHeight: 画面サイズ, isDiceViewerOpen: ビューワー開閉フラグ
+    /// @brief 毎フレームのホバー判定更新を行う
+    /// @param mouseState マウス状態
+    /// @param screenWidth 画面幅（px）
+    /// @param screenHeight 画面高さ（px）
+    /// @param isDiceViewerOpen ダイスビューワー表示中フラグ
     void Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight, bool isDiceViewerOpen);
 
-    // 描画処理を行う関数
-    // 引数 context: デバイスコンテキスト, primitiveBatch: 描画バッチ, effect: ベーシックエフェクト,
-    //      inputLayout: 入力レイアウト
+    /// @brief ボタンの2Dテクスチャ矩形を描画する
+    /// @param context デバイスコンテキスト
+    /// @param primitiveBatch 描画バッチ
+    /// @param effect ベーシックエフェクト
+    /// @param inputLayout 入力レイアウト
     void Render(ID3D11DeviceContext* context, DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* primitiveBatch,
                 DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout);
 
-    // ボタンにマウスがホバーしているかを取得する関数
-    // 戻り値: ホバー中であれば true
+    /// @brief ボタンにマウスがホバーしているかを返す
+    /// @return ホバー中であれば true
     bool IsHovered() const
     {
         return m_isHovered;
     }
 
-    // ボタンの矩形判定領域を取得する関数
-    // 戻り値: RECT参照
+    /// @brief ボタンの矩形判定領域を取得する
+    /// @return RECT参照
     const RECT& GetRect() const
     {
         return m_rect;
     }
 
 private:
-    // カスタム矩形が未設定の場合にデフォルトのボタン矩形領域を設定するヘルパー関数
+    /// @brief カスタム矩形が未設定の場合にデフォルトのボタン矩形領域を設定する
     void EnsureDefaultRect();
 
-    // 指定したスクリーン座標・サイズでテクスチャ付き2D矩形を描画するヘルパー関数
+    /// @brief 指定したスクリーン座標・サイズでテクスチャ付き2D矩形を描画する
     static void DrawTexturedQuad(DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* primitiveBatch, float x,
                                  float y, float width, float height);
 

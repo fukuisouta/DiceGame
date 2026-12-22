@@ -5,17 +5,20 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <vector>
 #include <array>
-#include <unordered_map>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <random>
 #include <string>
-#include <cstdint>
-#include <chrono>
-#include "DiceBattleGame.h"
+#include <unordered_map>
+#include <vector>
 #include "BehaviorMLP.h"
+#include "DiceBattleGame.h"
 
+// ============================================================================
+// CPU思考AI定数定義
+// ============================================================================
 namespace AIConstants
 {
     constexpr float DEFAULT_THINK_DELAY = 0.45f;
@@ -36,9 +39,13 @@ enum class GameRuleMode
     Advance   // 陣地色塗り＋総合スコア判定ルール
 };
 
+// ============================================================================
+// CPU思考AIクラス
+// ============================================================================
 class DiceBattleAI
 {
 public:
+    /// @brief 3Dサイコロの6面姿勢を保持し、転がり後の面を計算する構造体
     struct DiceOrientation
     {
         int top = 1;
@@ -124,6 +131,7 @@ public:
         int bestMovePacked = 0;
     };
 
+    /// @brief ルールモード別評価戦略インターフェース
     class IRuleStrategy
     {
     public:
@@ -133,6 +141,7 @@ public:
         virtual int EvaluateTerritoryAndScore(const SimBoard& board, float matchProgress) const = 0;
     };
 
+    /// @brief 駒種別の合法手生成・戦闘判定インターフェース
     class IPieceBehavior
     {
     public:
@@ -147,21 +156,27 @@ public:
     DiceBattleAI();
     ~DiceBattleAI() = default;
 
+    /// @brief 毎フレームのAI思考・行動実行・決着後学習を更新する
     void Update(DiceBattleGame& game, float dt);
 
+    /// @brief 高速自己対戦（連続学習）モードの有効／無効を切り替える
     void SetAutoFastBattle(bool enable);
+
     void ToggleAutoFastBattle()
     {
         SetAutoFastBattle(!m_isAutoFastBattle);
     }
+
     bool IsAutoFastBattle() const
     {
         return m_isAutoFastBattle;
     }
+
     bool ShouldAutoRestartMatch() const
     {
         return m_isAutoFastBattle && m_readyToRestartMatch;
     }
+
     const FastBattleStats& GetFastBattleStats() const
     {
         return m_fastBattleStats;
@@ -171,19 +186,25 @@ public:
     {
         m_thinkDelay = seconds;
     }
+
+    /// @brief ルールモードを切り替え、置換表クリアおよび専用重みキャッシュを再ロードする
     void SetRuleMode(GameRuleMode mode);
+
     GameRuleMode GetRuleMode() const
     {
         return m_ruleMode;
     }
+
     void SetSearchDepth(int depth)
     {
         m_searchDepth = depth;
     }
+
     int GetSearchDepth() const
     {
         return m_searchDepth;
     }
+
     void SetSoftmaxTemperature(float temp)
     {
         m_softmaxTemp = temp;
@@ -192,10 +213,13 @@ public:
     void RegisterPieceBehavior(PieceType type, std::unique_ptr<IPieceBehavior> behavior);
     void RegisterRuleStrategy(GameRuleMode mode, std::unique_ptr<IRuleStrategy> strategy);
 
+    /// @brief 盤面状態を視点プレイヤー基準の277次元特徴ベクトルへ符号化する
     std::array<float, MLPConstants::INPUT_DIM> EncodeBoardSpatialState(const SimBoard& board,
                                                                        PlayerType perspectivePlayer) const;
 
+    /// @brief 指定した手の行動特徴量とイベントラベルを抽出する
     ActionFeatures ExtractActionFeatures(const SimBoard& board, const MoveOption& move, PlayerType player) const;
+
     const IRuleStrategy& GetActiveRuleStrategy() const;
     const IPieceBehavior& GetPieceBehavior(PieceType type) const;
 
@@ -235,6 +259,7 @@ private:
     {
         return (y << 8) | (x & 0xFF);
     }
+
     static int PackMove(const MoveOption& m)
     {
         return (m.fromX & 0xF) | ((m.fromY & 0xF) << 4) | ((m.toX & 0xF) << 8) | ((m.toY & 0xF) << 12);

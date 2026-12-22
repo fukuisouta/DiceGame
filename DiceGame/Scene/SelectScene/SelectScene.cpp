@@ -5,13 +5,14 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "SelectScene.h"
+#include <algorithm>
+#include <cctype>
 #include "Framework/SceneSerializer.h"
 #include "Network/NetworkPackets.h"
 
-#include <algorithm>
-#include <cctype>
-
+// ============================================================================
 // モード選択シーン描画スタイル定数定義（マクロ衝突回避のため SELECT_COLOR_ に変更）
+// ============================================================================
 namespace SelectStyleConstants
 {
     constexpr const wchar_t* MODEL_DIR_WIDE = L"Resources/Models"; // CMOモデル格納ディレクトリ（ワイド）
@@ -57,11 +58,12 @@ namespace SelectStyleConstants
     constexpr float TEXT_TITLE_Y_RATIO = 0.08f;         // タイトルテキスト表示Y比率
 }
 
+// ============================================================================
+// 内部ヘルパー関数
+// ============================================================================
 namespace
 {
-    // 文字列内のASCII大文字をすべて小文字に変換した新しい文字列を返すヘルパー関数
-    // 引数 str: 変換元の文字列
-    // 戻り値: 小文字化された文字列
+    // 文字列内のASCII大文字をすべて小文字に変換して返す
     std::string ToLowerString(const std::string& str)
     {
         std::string result = str;
@@ -70,10 +72,7 @@ namespace
         return result;
     }
 
-    // 正射影（Ortho）空間座標を画面座標系の矩形（RECT）へ変換する内部関数
-    // 引数 pos: オブジェクト中心座標, scale: オブジェクトスケール, orthoWidth: 正射影幅, orthoHeight: 正射影高さ,
-    //      screenWidth: スクリーン幅(px), screenHeight: スクリーン高さ(px)
-    // 戻り値: スクリーン座標系でのヒット判定矩形
+    // 正射影（Ortho）空間座標を画面座標系の矩形（RECT）へ変換する
     RECT ConvertOrthoToScreenRect(const DirectX::SimpleMath::Vector3& pos, const DirectX::SimpleMath::Vector3& scale,
                                   float orthoWidth, float orthoHeight, float screenWidth, float screenHeight)
     {
@@ -95,16 +94,13 @@ namespace
         return RECT{minX, minY, maxX, maxY};
     }
 
-    // 指定したスクリーン座標(x, y)が矩形領域(rect)の内側に含まれるかを判定するヘルパー関数
-    // 引数 x: 判定X座標, y: 判定Y座標, rect: 判定対象の矩形
-    // 戻り値: 矩形内であれば true
+    // 指定したスクリーン座標(x, y)が矩形領域(rect)の内側に含まれるかを判定する
     bool IsPointInRect(LONG x, LONG y, const RECT& rect)
     {
         return (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
     }
 }
 
-// セレクト画面レイアウトJSONを読み込み、3D背景モデルおよび2Dボタン配置データを構築する
 void SelectScene::LoadSceneObjects(ID3D11Device* device)
 {
     SceneData loadedData = {};
@@ -146,7 +142,6 @@ void SelectScene::LoadSceneObjects(ID3D11Device* device)
     }
 }
 
-// シーン進入時にBGM再生・描画バッチ/エフェクト・GIF解説アニメ・UIテクスチャ・JSON配置データを初期化する
 void SelectScene::OnEnter(GameContext& gameContext)
 {
     SoundManager::GetInstance().PlayBGM(BGMType::Select);
@@ -189,7 +184,6 @@ void SelectScene::OnEnter(GameContext& gameContext)
     LoadSceneObjects(device);
 }
 
-// 単位サイズ（1x1）の板ポリゴン（クワッド）をPrimitiveBatchで2三角形として描画する
 void SelectScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context)
 {
     (void)context;
@@ -208,7 +202,6 @@ void SelectScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context)
     m_primitiveBatch->End();
 }
 
-// テクスチャ名からSRVをキャッシュ検索し、未ロードの場合はTextures/ModelsディレクトリからWIC読み込みする
 Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> SelectScene::GetOrLoadTexture(ID3D11Device* device,
                                                                                const std::string& texName)
 {
@@ -240,7 +233,6 @@ Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> SelectScene::GetOrLoadTexture(I
     return nullptr;
 }
 
-// オンライン接続中に相手側からのモード選択パケット（CS_SelectMode）を受信した場合、対応するゲームシーンへ遷移する
 bool SelectScene::ProcessNetworkPackets(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
     if (!gameContext.networkManager.IsConnected())
@@ -276,7 +268,6 @@ bool SelectScene::ProcessNetworkPackets(Imase::ISceneController<SceneId>& sceneC
     return false;
 }
 
-// 各モードボタン・ルールボタン・左右矢印ボタンのスクリーン矩形を算出し、現在のマウス座標とのホバー状態を更新する
 void SelectScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, float orthoWidth, float orthoHeight,
                                      float screenWidth, float screenHeight)
 {
@@ -301,6 +292,11 @@ void SelectScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, fl
             m_ruleBtnRect =
                 ConvertOrthoToScreenRect(obj.position, obj.scale, orthoWidth, orthoHeight, screenWidth, screenHeight);
         }
+        else if (tagLower == "backbutton" || tagLower == "back" || nameLower.find("back") != std::string::npos)
+        {
+            m_backBtnRect =
+                ConvertOrthoToScreenRect(obj.position, obj.scale, orthoWidth, orthoHeight, screenWidth, screenHeight);
+        }
     }
 
     m_prevArrowRect = ConvertOrthoToScreenRect(SelectStyleConstants::LEFT_ARROW_POS, SelectStyleConstants::ARROW_SCALE,
@@ -311,11 +307,11 @@ void SelectScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, fl
     m_isOriginalHovered = IsPointInRect(mouseState.x, mouseState.y, m_originalBtnRect);
     m_isAdvanceHovered = IsPointInRect(mouseState.x, mouseState.y, m_advanceBtnRect);
     m_isRuleBtnHovered = IsPointInRect(mouseState.x, mouseState.y, m_ruleBtnRect);
+    m_isBackHovered = IsPointInRect(mouseState.x, mouseState.y, m_backBtnRect);
     m_isPrevHovered = IsPointInRect(mouseState.x, mouseState.y, m_prevArrowRect);
     m_isNextHovered = IsPointInRect(mouseState.x, mouseState.y, m_nextArrowRect);
 }
 
-// マウス左クリック時のクリックパーティクル生成、ルール表示トグル、ガイドページ送り、ゲームモード決定・遷移を処理する
 void SelectScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
                                    const DirectX::Mouse::State& mouseState)
 {
@@ -347,6 +343,7 @@ void SelectScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneContro
         return;
     }
 
+    // ホスト時かつオンライン接続中であれば、決定したモードをゲスト側へ同期通知する
     auto SendModePacket = [&](uint8_t modeVal)
     {
         if (gameContext.networkManager.IsConnected() &&
@@ -372,9 +369,12 @@ void SelectScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneContro
         gameContext.selectedMode = GameMode::Advance;
         sceneController.RequestSwitch(SceneId::AdvanceGamePlayScene);
     }
+    else if (m_isBackHovered)
+    {
+        sceneController.RequestSwitch(SceneId::TitleScene);
+    }
 }
 
-// パーティクル更新・ネットワークパケット同期・ショートカット遷移・ガイドGIFアニメ・マウス判定を毎フレーム更新する
 void SelectScene::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
     const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
@@ -424,7 +424,6 @@ void SelectScene::Update(Imase::ISceneController<SceneId>& sceneController, Game
     HandleMouseClick(sceneController, gameContext, mouseState);
 }
 
-// 配置リスト内の3Dモデル（スカイボックスはカメラ追従＋両面描画、通常オブジェクトは背面カリング）を描画する
 void SelectScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                   const DirectX::SimpleMath::Vector3& cameraPos,
                                   const DirectX::SimpleMath::Matrix& view,
@@ -441,6 +440,7 @@ void SelectScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonS
         const std::string nameLower = ToLowerString(obj.cmoFileName);
         const bool isSky = (tagLower.find("sky") != std::string::npos || nameLower.find("sky") != std::string::npos);
 
+        // スカイボックスはカメラ位置追従＋両面描画、通常オブジェクトは背面カリングする
         const DirectX::SimpleMath::Vector3 translation = isSky ? cameraPos : obj.position;
         const DirectX::SimpleMath::Matrix localWorld =
             DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
@@ -466,7 +466,6 @@ void SelectScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonS
     }
 }
 
-// 正射影空間に配置された2DUIボタン（オリジナル・アドバンス・ルール）をホバー拡大・暗転色付きで描画する
 void SelectScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
                                     const DirectX::SimpleMath::Matrix& orthoView,
                                     const DirectX::SimpleMath::Matrix& orthoProj)
@@ -488,9 +487,10 @@ void SelectScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* c
         const bool isGuide =
             (tagLower.find("guide") != std::string::npos || tagLower.find("rule") != std::string::npos ||
              nameLower.find("guide") != std::string::npos || nameLower.find("rule") != std::string::npos);
+        const bool isBack = (tagLower.find("back") != std::string::npos || nameLower.find("back") != std::string::npos);
 
-        const bool isHovered =
-            (isOriginal && m_isOriginalHovered) || (isAdvance && m_isAdvanceHovered) || (isGuide && m_isRuleBtnHovered);
+        const bool isHovered = (isOriginal && m_isOriginalHovered) || (isAdvance && m_isAdvanceHovered) ||
+                               (isGuide && m_isRuleBtnHovered) || (isBack && m_isBackHovered);
         const float scaleMul =
             isHovered ? SelectStyleConstants::HOVER_SCALE_NORMAL : SelectStyleConstants::NORMAL_SCALE;
 
@@ -529,7 +529,6 @@ void SelectScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* c
     }
 }
 
-// ルールパネル表示中に、現在選択中の解説GIFテクスチャおよび左右のページ送り矢印テクスチャを描画する
 void SelectScene::RenderRulePanel(ID3D11Device* device, ID3D11DeviceContext* context,
                                   const DirectX::SimpleMath::Matrix& orthoView,
                                   const DirectX::SimpleMath::Matrix& orthoProj)
@@ -609,7 +608,6 @@ void SelectScene::RenderRulePanel(ID3D11Device* device, ID3D11DeviceContext* con
     }
 }
 
-// ルール説明パネル表示中に現在のガイドページ番号（STEP 1〜3）に応じた見出しテキストを描画する
 void SelectScene::RenderGuideTexts(Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight) const
 {
     if (!m_showRulePanel)
@@ -637,7 +635,6 @@ void SelectScene::RenderGuideTexts(Imase::DebugRenderer& debugRenderer, float sc
     }
 }
 
-// 3D背景・正射影2Dボタン・ルール説明パネル・パーティクル・ガイド見出し文字を順に描画する
 void SelectScene::Render(GameContext& gameContext)
 {
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();

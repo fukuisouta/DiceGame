@@ -5,32 +5,29 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "PieceMovementController.h"
-#include "GameLogManager.h"
-#include "GamePlayUIController.h"
-#include "GameContext.h"
-#include "GamePlaySceneBase.h"
 #include <algorithm>
+#include "GameContext.h"
+#include "GameLogManager.h"
+#include "GamePlaySceneBase.h"
+#include "GamePlayUIController.h"
 
 namespace MovementStyleConstants
 {
     constexpr float SHIELD_NOTICE_DURATION = 1.2f; // 守護発動時メッセージの表示時間（秒）
 }
 
-// 選択座標・カーソル座標およびターン内移動済みフラグを初期状態へリセットする
 void PieceMovementController::Reset()
 {
     m_hasMovedThisTurn = false;
     m_selectedX = m_selectedY = m_cursorX = m_cursorY = MovementConstants::UNSELECTED_INDEX;
 }
 
-// 現在選択中コマの種別と残り歩数から移動可能マス一覧を算出して返す
 std::vector<MovableTileInfo> PieceMovementController::GetMovableTiles(const DiceBattleGame& gameLogic) const
 {
     return MovableTileCalculator::Calculate(m_selectedX, m_selectedY, gameLogic.GetRemainingSteps(),
                                             gameLogic.IsWaitingForRoll(), gameLogic);
 }
 
-// 指定座標(targetX, targetY)が現在の移動可能マス一覧に含まれているかを判定する
 bool PieceMovementController::IsTileMovable(int targetX, int targetY, const DiceBattleGame& gameLogic) const
 {
     const auto validTiles = GetMovableTiles(gameLogic);
@@ -38,21 +35,21 @@ bool PieceMovementController::IsTileMovable(int targetX, int targetY, const Dice
                        [targetX, targetY](const auto& t) { return t.gridX == targetX && t.gridY == targetY; });
 }
 
-// 相手の「守護」状態により攻撃が防がれた際、残り歩数を1消費して通知バナーとログを生成する
 void PieceMovementController::HandleShieldBlock(DiceBattleGame& gameLogic, GameLogManager& logManager,
                                                 std::wstring& outNoticeText, float& outNoticeTimer) const
 {
     const int remaining = (std::max)(0, gameLogic.GetRemainingSteps() - 1);
     gameLogic.SetRemainingSteps(remaining);
     if (remaining == 0)
+    {
         gameLogic.ForceEndTurn();
+    }
 
     outNoticeText = L"相手の「守護」により防がれた";
     outNoticeTimer = MovementStyleConstants::SHIELD_NOTICE_DURATION;
     logManager.AddLog(outNoticeText);
 }
 
-// 移動・撃破・返り討ちの結果を判別し、自他視点に応じた日本語行動ログを出力する
 void PieceMovementController::LogMoveResult(int fromX, int fromY, int toX, int toY, PlayerType currentTurn,
                                             bool hadEnemyAtTarget, bool atkIsKing, bool defIsKing, int atkFace,
                                             int defFace, const DiceBattleGame& gameLogic, GameLogManager& logManager,
@@ -91,7 +88,6 @@ void PieceMovementController::LogMoveResult(int fromX, int fromY, int toX, int t
     }
 }
 
-// 守護ブロック判定・盤面移動実行・選択座標更新・行動ログ出力・通信送信を一連で実行する
 bool PieceMovementController::ExecuteMove(int fromX, int fromY, int toX, int toY, bool isNetworkReceived,
                                           DiceBattleGame& gameLogic, GameLogManager& logManager,
                                           GameContext* gameContext, std::wstring& outNoticeText, float& outNoticeTimer)
@@ -113,10 +109,14 @@ bool PieceMovementController::ExecuteMove(int fromX, int fromY, int toX, int toY
     }
 
     if (!gameLogic.MovePiece(fromX, fromY, toX, toY))
+    {
         return false;
+    }
 
     if (!isNetworkReceived)
+    {
         m_hasMovedThisTurn = true;
+    }
     m_selectedX = m_cursorX = toX;
     m_selectedY = m_cursorY = toY;
 
@@ -130,7 +130,6 @@ bool PieceMovementController::ExecuteMove(int fromX, int fromY, int toX, int toY
     return true;
 }
 
-// 自ターン中のクリック演出・ロールボタン押下・レイキャストによるホバーマス算出・モード別入力分岐を統括する
 void PieceMovementController::UpdateTurnInput(
     GameContext& gameContext, const DirectX::Mouse::State& mouseState,
     const DirectX::Mouse::ButtonStateTracker& mouseTracker, const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
@@ -168,16 +167,20 @@ void PieceMovementController::UpdateTurnInput(
     }
 
     // スクリーン座標から盤面グリッド座標をレイキャスト判定
-    DirectX::SimpleMath::Vector3 rayOrigin, rayDir;
+    DirectX::SimpleMath::Vector3 rayOrigin = DirectX::SimpleMath::Vector3::Zero;
+    DirectX::SimpleMath::Vector3 rayDir = DirectX::SimpleMath::Vector3::Zero;
     cameraManager.ScreenPointToRay(mouseState.x, mouseState.y, screenWidth, screenHeight, rayOrigin, rayDir);
-    int hoveredGridX = MovementConstants::UNSELECTED_INDEX, hoveredGridY = MovementConstants::UNSELECTED_INDEX;
+    int hoveredGridX = MovementConstants::UNSELECTED_INDEX;
+    int hoveredGridY = MovementConstants::UNSELECTED_INDEX;
     field.RayToGrid(rayOrigin, rayDir, hoveredGridX, hoveredGridY);
 
     // モード固有の対象選択中なら専用コールバックへ渡し、通常時ならコマ移動入力を更新
     if (isModeSelectingTarget)
     {
         if (isLeftPressed && !isOverHudBtn && onModeGridClicked)
+        {
             onModeGridClicked(hoveredGridX, hoveredGridY);
+        }
     }
     else if (!gameLogic.IsAnyPieceMoving() && !gameLogic.IsWaitingForRoll())
     {
@@ -188,7 +191,6 @@ void PieceMovementController::UpdateTurnInput(
     }
 }
 
-// 盤面クリック時に、自コマなら選択切替・移動可能マスなら直接移動（王のワープ等）を実行する
 void PieceMovementController::HandleBoardClick(int hoveredGridX, int hoveredGridY, PlayerType myPlayerType,
                                                DiceBattleGame& gameLogic, GameLogManager& logManager,
                                                GameContext* gameContext)
@@ -207,14 +209,13 @@ void PieceMovementController::HandleBoardClick(int hoveredGridX, int hoveredGrid
     }
     else if (m_selectedX != MovementConstants::UNSELECTED_INDEX && IsTileMovable(hoveredGridX, hoveredGridY, gameLogic))
     {
-        std::wstring noticeText;
+        std::wstring noticeText = {};
         float noticeTimer = 0.0f;
         ExecuteMove(m_selectedX, m_selectedY, hoveredGridX, hoveredGridY, false, gameLogic, logManager, gameContext,
                     noticeText, noticeTimer);
     }
 }
 
-// UI方向ボタンおよびWASD/矢印キーから、2P視点反転を考慮した盤面移動ベクトル(dx, dy)を算出する
 void PieceMovementController::GetDirectionalInput(const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
                                                   const GamePlayUIController& uiController, bool isClient,
@@ -226,29 +227,45 @@ void PieceMovementController::GetDirectionalInput(const DirectX::Mouse::ButtonSt
     if (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED)
     {
         if (uiController.IsUpHovered())
+        {
             outMoveDy = -1 * sign;
+        }
         else if (uiController.IsDownHovered())
+        {
             outMoveDy = 1 * sign;
+        }
         else if (uiController.IsLeftHovered())
+        {
             outMoveDx = 1 * sign;
+        }
         else if (uiController.IsRightHovered())
+        {
             outMoveDx = -1 * sign;
+        }
     }
 
     if (!isCtrlPressed && outMoveDx == 0 && outMoveDy == 0)
     {
         using Keys = DirectX::Keyboard::Keys;
         if (kbTracker.IsKeyPressed(Keys::Up) || kbTracker.IsKeyPressed(Keys::W))
+        {
             outMoveDy = -1 * sign;
+        }
         else if (kbTracker.IsKeyPressed(Keys::Down) || kbTracker.IsKeyPressed(Keys::S))
+        {
             outMoveDy = 1 * sign;
+        }
         else if (kbTracker.IsKeyPressed(Keys::Left) || kbTracker.IsKeyPressed(Keys::A))
+        {
             outMoveDx = 1 * sign;
+        }
         else if (kbTracker.IsKeyPressed(Keys::Right) || kbTracker.IsKeyPressed(Keys::D))
+        {
             outMoveDx = -1 * sign;
+        }
     }
 }
-// 盤面クリックおよび方向入力（ボタン/キーボード）によるコマ移動と選択解除（Esc/歩数切れ）を処理する
+
 void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
                                      const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                      const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
@@ -263,7 +280,9 @@ void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
     const bool canControl = (gameLogic.GetCurrentTurn() == myPlayerType) && !gameLogic.IsWaitingForRoll() &&
                             (gameLogic.GetRemainingSteps() > 0) && !gameLogic.IsAnyPieceMoving();
     if (!canControl || logManager.IsButtonHovered() || uiController.IsDiceCheckBtnHovered())
+    {
         return;
+    }
 
     const bool isBoardClick = (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED) &&
                               !uiController.IsRollButtonHovered() && !uiController.IsUpHovered() &&
@@ -274,7 +293,8 @@ void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
         HandleBoardClick(hoveredGridX, hoveredGridY, myPlayerType, gameLogic, logManager, gameContext);
     }
 
-    int moveDx = 0, moveDy = 0;
+    int moveDx = 0;
+    int moveDy = 0;
     GetDirectionalInput(mouseTracker, kbTracker, uiController, isClient, isCtrlPressed, moveDx, moveDy);
     if (m_selectedX != MovementConstants::UNSELECTED_INDEX && (moveDx != 0 || moveDy != 0))
     {
@@ -282,14 +302,14 @@ void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
         const int targetY = m_selectedY + moveDy;
         if (IsTileMovable(targetX, targetY, gameLogic))
         {
-            std::wstring noticeText;
+            std::wstring noticeText = {};
             float noticeTimer = 0.0f;
             ExecuteMove(m_selectedX, m_selectedY, targetX, targetY, false, gameLogic, logManager, gameContext,
                         noticeText, noticeTimer);
         }
     }
 
- if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Escape))
+    if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Escape))
     {
         Reset();
     }

@@ -5,21 +5,23 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <d3d11.h>
-#include <SimpleMath.h>
-#include <memory>
-#include <vector>
-#include <random>
-#include <unordered_map>
-#include <functional>
 #include <algorithm>
+#include <functional>
+#include <memory>
+#include <random>
 #include <string>
+#include <unordered_map>
+#include <vector>
+#include <d3d11.h>
 #include <CommonStates.h>
+#include <SimpleMath.h>
 #include "Dice/Dice.h"
 #include "Dice/StepDice.h"
 #include "Network/NetworkPackets.h"
 
+// ============================================================================
 // ゲーム設定定数定義
+// ============================================================================
 namespace DiceBattleConstants
 {
     constexpr int DEFAULT_BOARD_WIDTH = 9;             // 盤面の横幅マス数
@@ -45,17 +47,15 @@ namespace DiceBattleConstants
     constexpr float SELECT_PULSE_SPEED = 6.0f;         // 選択中コマ発光明滅速度
 }
 
-// クォータニオン回転姿勢から上面の出目（1〜6）を判別する関数
+/// @brief クォータニオン回転姿勢から上面の出目（1〜6）を判別する
 int GetFaceFromRotation(const DirectX::SimpleMath::Quaternion& rot);
 
-// 対戦プレイヤー種別
 enum class PlayerType
 {
     Player1, // 1P（青側プレイヤー）
     Player2  // 2P（赤側プレイヤー / AI）
 };
 
-// マスの塗りカラー種別
 enum class TileColor
 {
     None = 0, // 未塗装
@@ -63,14 +63,15 @@ enum class TileColor
     Player2   // 2Pカラー（赤）
 };
 
-// コマ種別
 enum class PieceType
 {
     King, // 王（勝利条件ターゲット）
     Pawn  // 兵（サイコロ）
 };
 
+// ============================================================================
 // 盤面上のコマ構造体
+// ============================================================================
 struct BoardPiece
 {
     PlayerType owner = PlayerType::Player1;       // 所有プレイヤー
@@ -96,7 +97,9 @@ struct BoardPiece
     float dropDuration = 1.2f;                                                        // 落下アニメーション時間
 };
 
+// ============================================================================
 // ダイスバトルのゲームルール・状態遷移・勝敗判定・全コマ管理メインモデル
+// ============================================================================
 class DiceBattleGame
 {
 public:
@@ -110,29 +113,29 @@ public:
     DiceBattleGame() = default;
     ~DiceBattleGame() = default;
 
-    // コマ撃破時の演出コールバックを設定する関数
+    /// @brief コマ撃破時の演出コールバックを設定する
     void SetOnPieceDefeatedCallback(DefeatedCallback cb)
     {
         m_onPieceDefeated = cb;
     }
 
-    // 盤面・歩数ダイス・双方の初期配置コマを初期化する関数
+    /// @brief 盤面・歩数ダイス・双方の初期配置コマを初期化する
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // 毎フレームの歩数ダイス投擲および盤面コマ移動アニメーションを更新する関数
+    /// @brief 毎フレームの歩数ダイス投擲および盤面コマ移動アニメーションを更新する
     void Update(float dt);
 
-    // 歩数ダイスおよび盤面上の全生存コマを3D描画する関数
+    /// @brief 歩数ダイスおよび盤面上の全生存コマを3D描画する
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
                 const DirectX::SimpleMath::Matrix& proj);
 
-    // 歩数ダイスの振出アニメーションを開始する関数
+    /// @brief 歩数ダイスの振出アニメーションを開始する
     void StartTurn();
 
-    // 指定した固定歩数で歩数ダイス振出を開始する関数
+    /// @brief 指定した固定歩数で歩数ダイス振出を開始する
     void StartTurnWithSteps(int fixedSteps);
 
-    // アニメーションを省略して即座にダイス出目と歩数を確定させる関数
+    /// @brief アニメーションを省略して即座にダイス出目と歩数を確定させる
     void SetDiceResultImmediately(int steps);
 
     int GetTargetFixedSteps() const
@@ -140,7 +143,7 @@ public:
         return m_targetFixedSteps;
     }
 
-    // ダイスの振出フラグおよび残り歩数を初期化し、同じターン内でのサイコロ再ロール処理を可能にする関数
+    /// @brief ダイスの振出フラグおよび残り歩数を初期化し、同一ターン内での再ロールを可能にする
     void ResetDiceRollState()
     {
         m_isWaitingForRoll = false;
@@ -148,7 +151,7 @@ public:
         m_remainingSteps = 0;
     }
 
-    // 通信で連続パケットが届いた際に移動中アニメーションを即座に完了位置へ確定させる関数
+    /// @brief 通信で連続パケットが届いた際に移動中アニメーションを即座に完了位置へ確定させる
     void FinishAllPieceAnimations()
     {
         for (auto& piece : m_pieces)
@@ -169,23 +172,23 @@ public:
         }
     }
 
-    // 現在の盤面状態からネットワーク同期用パケットを構築する関数
+    /// @brief 現在の盤面状態からネットワーク同期用パケットを構築する
     void BuildWorldSyncPacket(MsgWorldSync& outPacket) const;
 
-    // ホストから受信した同期パケットの盤面状態をローカルへ反映する関数
+    /// @brief ホストから受信した同期パケットの盤面状態をローカルへ反映する
     void ApplyWorldSyncFromHost(const MsgWorldSync& syncData);
 
-    // 指定マスのコマを隣接マスへ移動し、戦闘・塗り・ターン進行を処理する関数
+    /// @brief 指定マスのコマを隣接マスへ移動し、戦闘・塗り・ターン進行を処理する
     bool MovePiece(int fromX, int fromY, int toX, int toY);
 
-    // 残り歩数を破棄して強制的に手番を終了させる関数
+    /// @brief 残り歩数を破棄して強制的に手番を終了させる
     void ForceEndTurn()
     {
         m_remainingSteps = 0;
         AdvanceTurnAndCheckLimit();
     }
 
-    // 先攻決定ダイスで決まったプレイヤーからゲームを開始する関数
+    /// @brief 先攻決定ダイスで決まったプレイヤーからゲームを開始する
     void SetFirstTurnPlayer(PlayerType firstPlayer)
     {
         m_firstTurnPlayer = firstPlayer;
@@ -201,7 +204,7 @@ public:
         m_remainingSteps = steps;
     }
 
-    // 互換維持用（スキルカード撤廃に伴い常にfalse）
+    /// @brief 互換維持用（スキルカード撤廃に伴い常に false）
     bool IsPlayerShielded(PlayerType) const
     {
         return false;
@@ -212,7 +215,7 @@ public:
         return m_isAdvanceMode;
     }
 
-    // アドバンスモード（陣地色塗りあり）とオリジナルモード（色塗りなし）を切り替える関数
+    /// @brief アドバンスモード（陣地色塗りあり）とオリジナルモード（色塗りなし）を切り替える
     void SetAdvanceMode(bool isAdvance);
 
     const StepDice* GetStepDiceInstance() const
@@ -220,7 +223,7 @@ public:
         return &m_stepDice;
     }
 
-    // 移動または落下アニメーション中のコマが存在するかを返す関数
+    /// @brief 移動または落下アニメーション中のコマが存在するかを返す
     bool IsAnyPieceMoving() const
     {
         for (const auto& piece : m_pieces)
@@ -275,7 +278,7 @@ public:
     const BoardPiece* GetPieceAt(int x, int y) const;
     BoardPiece* GetPieceAt(int x, int y);
 
-    // 選択座標・カーソル座標・生存コマの優先順で表示対象ダイスインスタンスを取得する関数
+    /// @brief 選択座標・カーソル座標・生存コマの優先順で表示対象ダイスインスタンスを取得する
     Dice* FindTargetDiceInstance(int selectedX, int selectedY, int cursorX, int cursorY) const;
 
     int GetPieceTopFace(const BoardPiece* piece) const
@@ -297,7 +300,7 @@ public:
         m_justLandedSteps = 0;
     }
 
-    // 格子座標(gridX, gridY)からワールド空間座標へ変換する関数
+    /// @brief 格子座標(gridX, gridY)からワールド空間座標へ変換する
     DirectX::SimpleMath::Vector3 GridToWorldPosition(int gridX, int gridY) const;
 
     void SetCursorPosition(int x, int y)
@@ -326,11 +329,10 @@ public:
         }
     }
 
-   void RemovePieceAt(int x, int y, int impactFromX = -1, int impactFromY = -1);
+    void RemovePieceAt(int x, int y, int impactFromX = -1, int impactFromY = -1);
     void AddPieceAt(int x, int y, PlayerType owner, PieceType type, int topValue);
 
     // --- 陣地塗り（アドバンス専用）・キルポイント・ターン制ルール用アクセサ ---
-
     TileColor GetTileColor(int x, int y) const
     {
         if (!m_isAdvanceMode)
@@ -409,10 +411,10 @@ private:
     void ResolveBattle(BoardPiece& attacker, BoardPiece& defender, int targetX, int targetY);
     void CheckGameEndConditions();
 
-    // 指定マスをプレイヤーのカラーで塗る関数（アドバンスモード時のみ有効）
+    /// @brief 指定マスをプレイヤーのカラーで塗る（アドバンスモード時のみ有効）
     void PaintTile(int x, int y, PlayerType owner);
 
-    // ターン交代とMAX_TURNS到達時の勝敗判定を行う関数
+    /// @brief ターン交代とMAX_TURNS到達時の勝敗判定を行う
     void AdvanceTurnAndCheckLimit();
 
 private:

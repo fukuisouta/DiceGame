@@ -11,11 +11,11 @@
 #include <d3d11.h>
 #include <CommonStates.h>
 #include <Effects.h>
-#include <PrimitiveBatch.h>
-#include <VertexTypes.h>
-#include <SimpleMath.h>
-#include <Mouse.h>
 #include <Keyboard.h>
+#include <Mouse.h>
+#include <PrimitiveBatch.h>
+#include <SimpleMath.h>
+#include <VertexTypes.h>
 #include "DiceBattleGame.h"
 
 namespace Imase
@@ -25,14 +25,18 @@ namespace Imase
 
 class GameLogManager;
 
+// ============================================================================
 // 勝敗判定マネージャー定数定義
+// ============================================================================
 namespace JudgeConstants
 {
     constexpr int INDEX_RETRY = 0; // ダイアログの「RETRY」ボタンインデックス
     constexpr int INDEX_TITLE = 1; // ダイアログの「TITLE」ボタンインデックス
 }
 
-// 勝敗判定およびゲーム終了時のダイアログ画面制御マネージャー
+// ============================================================================
+// 勝敗判定およびゲーム終了時のリザルトダイアログ画面制御マネージャー
+// ============================================================================
 class GameJudgeManager
 {
 public:
@@ -54,13 +58,13 @@ public:
     GameJudgeManager() = default;
     ~GameJudgeManager() = default;
 
-    // 描画バッチやシェーダーリソースを初期化する関数
+    /// @brief 描画バッチやシェーダーリソースを初期化する
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // ゲーム全体の勝敗状態を評価・判定し、決着時に計算式・比較ログを出力する関数
+    /// @brief ゲーム全体の勝敗状態を評価・判定し、決着時に計算式・比較ログを出力する
     void JudgeGame(const DiceBattleGame& gameLogic, PlayerType myPlayerType, GameLogManager* logManager = nullptr);
 
-    // 勝敗結果を手動で設定する関数
+    /// @brief デバッグ用に勝敗結果を手動で設定する
     void SetResult(ResultState state)
     {
         m_resultState = state;
@@ -69,28 +73,31 @@ public:
         m_compareText = L"DEBUG RESULT";
     }
 
-    // ゲームセットしたかどうかを取得する関数
+    /// @brief ゲームセット済みかどうかを返す
     bool IsGameOver() const
     {
         return m_resultState != ResultState::None;
     }
 
-    // ダイアログのマウス・キーボード選択操作を更新する関数
+    /// @brief ダイアログのマウス・キーボード選択操作を更新する
+    /// @return 決定されたアクション（未決定時は Action::None）
     Action Update(const DirectX::Mouse::State& mouseState, const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker);
 
-    // デバッグ用強制勝敗ショートカット（Ctrl + W / M）を処理する関数
+    /// @brief デバッグ用強制勝敗ショートカット（Ctrl + W / M）を処理する
+    /// @return ショートカットが発動した場合 true
     bool HandleDebugShortcuts(const DirectX::Keyboard::State& kbState,
                               const DirectX::Keyboard::KeyboardStateTracker& kbTracker);
 
-    // 決着済みならダイアログ操作を更新し、未決着ならアニメーション完了時に勝敗を評価する関数
+    /// @brief 決着済みならダイアログ操作を更新し、未決着ならアニメーション完了時に勝敗を評価する
+    /// @return 現在ゲーム終了状態であれば true
     bool EvaluateOrUpdate(const DiceBattleGame& gameLogic, PlayerType myPlayerType, bool isAnimating,
                           const DirectX::Mouse::State& mouseState,
                           const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                           const DirectX::Keyboard::KeyboardStateTracker& kbTracker, GameLogManager* logManager,
                           Action& outAction);
 
-    // 決着時ダイアログ（暗転背景・ウィンドウ・計算式比較・ボタン・結果文字）を描画する関数
+    /// @brief 決着時ダイアログ（暗転背景・ウィンドウ・計算式比較・ボタン・結果文字）を描画する
     void Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 float screenWidth, float screenHeight);
 
@@ -105,19 +112,19 @@ public:
     }
 
 private:
-    // 試合決着時のスコア計算式文字列を構築する関数
+    /// @brief 試合決着時のスコア計算式または決着理由文字列を構築する
     void BuildScoreBreakdown(const DiceBattleGame& gameLogic);
 
-    // 試合決着時の計算式・比較ログおよび勝敗結果ログを出力する関数
+    /// @brief 試合決着時の計算式・比較ログおよび勝敗結果ログを出力する
     void LogGameResult(const DiceBattleGame& gameLogic, GameLogManager* logManager) const;
 
-    // 2D矩形ポリゴンをプリミティブバッチへ追加するヘルパー関数
+    /// @brief 2D矩形ポリゴンをプリミティブバッチへ追加する
     void DrawQuad2D(float x, float y, float w, float h, const DirectX::SimpleMath::Vector4& color);
 
-    // 暗転背景・ダイアログ枠・RETRY/TITLEボタン矩形を描画しボタン判定矩形を更新する関数
+    /// @brief 暗転背景・ダイアログ枠・RETRY/TITLEボタン矩形を描画しボタン判定矩形を更新する
     void RenderDialogBoxes(float screenWidth, float screenHeight, float dialogX, float dialogY);
 
-    // 勝敗タイトル・計算式比較およびRETRY/TITLEボタンラベル文字列を描画する関数
+    /// @brief 勝敗タイトル・計算式比較およびRETRY/TITLEボタンラベル文字列を描画する
     void RenderDialogText(Imase::DebugRenderer& debugRenderer, float dialogX, float dialogY) const;
 
 private:

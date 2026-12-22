@@ -5,103 +5,135 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <vector>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+// ============================================================================
+// ネットワーク通信の共通定数定義
+// ============================================================================
 namespace NetworkConstants
 {
-    constexpr uint16_t DEFAULT_GAME_PORT = 46860;
-    constexpr int HOSTNAME_BUFFER_SIZE = 256;
-    constexpr int RECV_BUFFER_SIZE = 1024;
-    constexpr int LISTEN_BACKLOG = 1;
-    constexpr const char* DEFAULT_LOOPBACK_IP = "127.0.0.1";
-    constexpr size_t PACKET_SIZE_HEADER_BYTES = sizeof(uint16_t);
-    constexpr WORD WSA_VERSION = MAKEWORD(2, 2);
+    constexpr uint16_t DEFAULT_GAME_PORT = 46860;                 // 対戦通信の標準ポート番号
+    constexpr int HOSTNAME_BUFFER_SIZE = 256;                     // ローカルホスト名取得用バッファサイズ
+    constexpr int RECV_BUFFER_SIZE = 1024;                        // 1回の recv() で読み込む一時バッファサイズ（バイト）
+    constexpr int LISTEN_BACKLOG = 1;                             // 1対1対戦のため接続待ちキューは1で十分
+    constexpr const char* DEFAULT_LOOPBACK_IP = "127.0.0.1";      // IP取得失敗時に返すフォールバック先
+    constexpr size_t PACKET_SIZE_HEADER_BYTES = sizeof(uint16_t); // 先頭のパケット全体サイズヘッダ（2バイト）
+    constexpr WORD WSA_VERSION = MAKEWORD(2, 2);                  // 使用する WinSock のバージョン（2.2）
 }
 
-// ローカルIPv4アドレス文字列を取得するユーティリティ関数
+/// @brief 実行中PCのローカルIPv4アドレス文字列を取得する（失敗時は "127.0.0.1" を返す）
 std::string GetLocalIPAddress();
 
-// WinSock2を用いた汎用非同期TCP通信基底クラス
-// パケット先頭2バイト(uint16_t)をパケット全体サイズとして自動フレーミングする
+// ============================================================================
+// WinSock2を用いた汎用非同期TCP通信の基底クラス
+// TCPのストリーム分割・結合を吸収するため、パケット先頭2バイト（uint16_t）を
+// パケット全体サイズとみなして自動フレーミングする
+// ============================================================================
 class NetworkManager
 {
 public:
+    /// @brief 現在の通信ロール
     enum class Mode
     {
-        None,
-        Host,
-        Client
+        None,  // 未開始・切断済み
+        Host,  // サーバー役（接続待ち受け側）
+        Client // クライアント役（ホストへ接続する側）
     };
 
     NetworkManager();
     virtual ~NetworkManager();
 
-    // WinSockライブラリの初期化を行う
+    // ------------------------------------------------------------------------
+    // ライフサイクル・接続管理
+    // ------------------------------------------------------------------------
+
+    /// @brief WinSockライブラリ（WSAStartup）を初期化する
+    /// @return 初期化成功時 true
     bool Initialize();
 
-    // 通信を終了しリソースを解放する
+    /// @brief 通信を終了し、ソケットと受信バッファをすべて解放する
     void Shutdown();
 
-    // ソケットを強制切断し内部バッファをクリアする
+    /// @brief ソケットを即時強制切断し、内部状態・受信キュー・WinSockを初期化する
     void ForceDisconnect();
 
-    // ホスト（サーバー）として待機ソケットを開始する
+    /// @brief ホスト（サーバー）として待機ソケットを作成し、接続受け付けを開始する
+    /// @param port 待ち受けポート番号
+    /// @return 待ち受け開始に成功した場合 true
     bool StartHost(uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
 
-    // 指定IPアドレスのホストへクライアントとして接続する
+    /// @brief 指定したIPアドレスのホストへクライアントとして接続する
+    /// @param ipAddress 接続先ホストのIPv4アドレス文字列
+    /// @param port 接続先ポート番号
+    /// @return 接続成功時 true
     bool ConnectToHost(const char* ipAddress, uint16_t port = NetworkConstants::DEFAULT_GAME_PORT);
 
-    // ソケットの受信・パケット切り出し更新（派生クラス側で毎フレーム呼び出す）
+    // ------------------------------------------------------------------------
+    // フレーム更新・パケット送受信
+    // ------------------------------------------------------------------------
+
+    /// @brief 接続受け付け・データ受信・完全パケットの切り出しを行う（毎フレーム呼び出す）
     void Update();
 
-    // 指定バイト列の完全送信（部分送信ループ対応）
+    /// @brief 指定したバイト列をすべて送信する（分割送信が起きた場合はループで最後まで送る）
+    /// @param packetData 送信するパケット先頭ポインタ（先頭2バイトに全体サイズを含む想定）
+    /// @param size 送信する合計バイト数
+    /// @return 全バイト送信成功時 true
     bool SendPacket(const void* packetData, uint16_t size);
 
-    // 受信済み完全パケットを1つ取り出す（キューが空の場合 false）
+    /// @brief 受信済みの完全なパケットを先頭から1つ取り出す
+    /// @param outPacket 取り出したパケットデータの格納先
+    /// @return 取り出し成功時 true（受信キューが空の場合は false）
     bool PopPacket(std::vector<uint8_t>& outPacket);
 
-    // 派生クラスでパケット解析・コールバック実行を実装する拡張ポイント
+    /// @brief 派生クラスでパケット解析・コールバック実行を行うための拡張ポイント
     virtual void DispatchPackets()
     {
         Update();
     }
 
+    // ------------------------------------------------------------------------
+    // 状態取得
+    // ------------------------------------------------------------------------
+
+    /// @brief 現在相手と接続中かどうかを返す
     bool IsConnected() const
     {
         return m_isConnected;
     }
 
+    /// @brief 現在の通信ロール（None / Host / Client）を返す
     Mode GetMode() const
     {
         return m_mode;
     }
 
 private:
-    // ソケットをノンブロッキングモードおよびNagle無効化に設定する
-    void SetNonBlocking(SOCKET sock);
+    /// @brief ソケットをノンブロッキング化し、低遅延通信のためNagleアルゴリズムを無効化する
+    void SetNonBlocking(SOCKET socketHandle);
 
-    // 指定ソケットを即時切断しINVALID_SOCKETへリセットする
-    void CloseSocket(SOCKET& sock);
+    /// @brief 指定ソケットを即時リセット切断（RST）して INVALID_SOCKET へリセットする
+    void CloseSocket(SOCKET& socketHandle);
 
-    // ホスト待機中にクライアントからの新規接続を受け付ける
+    /// @brief ホスト待機中にクライアントからの新規接続要求があれば受け入れる
     void AcceptPendingClient();
 
-    // 接続中ソケットから受信バッファへデータを読み込む
+    /// @brief 接続中ソケットに溜まっている受信データを m_recvBuffer へ一括で読み込む
     void ReceiveSocketData();
 
-    // 受信バッファから先頭サイズヘッダに基づき完全パケットを切り出す
+    /// @brief m_recvBuffer の先頭サイズヘッダを元に、完全なパケットだけをキューへ切り出す
     void ExtractCompletePackets();
 
 private:
-    SOCKET m_listenSocket = INVALID_SOCKET;
-    SOCKET m_peerSocket = INVALID_SOCKET;
-    Mode m_mode = Mode::None;
-    bool m_isConnected = false;
+    SOCKET m_listenSocket = INVALID_SOCKET; // ホスト時の接続待ち受け用ソケット
+    SOCKET m_peerSocket = INVALID_SOCKET;   // 通信相手との送受信用ソケット
+    Mode m_mode = Mode::None;               // 現在の通信ロール
+    bool m_isConnected = false;             // 相手との接続が確立しているか
 
-    std::vector<uint8_t> m_recvBuffer;
-    std::vector<std::vector<uint8_t>> m_incomingPackets;
+    std::vector<uint8_t> m_recvBuffer;                   // 未処理の受信バイトストリーム一時保管バッファ
+    std::vector<std::vector<uint8_t>> m_incomingPackets; // 切り出し済みの完全パケットFIFOキュー
 };

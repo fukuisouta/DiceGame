@@ -5,8 +5,8 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "KnockbackEffectManager.h"
-#include "Framework/SoundManager.h"
 #include <algorithm>
+#include "Framework/SoundManager.h"
 
 void KnockbackEffectManager::Spawn(ID3D11Device* device, ID3D11DeviceContext* context,
                                    const DirectX::SimpleMath::Vector3& attackerPos,

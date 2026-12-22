@@ -5,53 +5,55 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "GamePlayUIController.h"
-#include "GameLogManager.h"
+#include <algorithm>
+#include <WICTextureLoader.h>
 #include "CameraManager.h"
 #include "Framework/ParticleManager.h"
+#include "GameLogManager.h"
 #include "ImaseLib/DebugRenderer.h"
-#include <WICTextureLoader.h>
-#include <algorithm>
 
+// ============================================================================
 // UI操作・表示スタイル定数定義
+// ============================================================================
 namespace UIControllerStyleConstants
 {
-    constexpr const wchar_t* TEX_PATH_ROLL_DICE = L"Resources/Textures/RollDice.png";
-    constexpr const wchar_t* TEX_PATH_DICE_CHECK = L"Resources/Textures/DiceCheck.png";
-    constexpr const wchar_t* TEX_PATH_LOG = L"Resources/Textures/LOG.png";
-    constexpr const wchar_t* TEX_PATH_ARROW_UP = L"Resources/Textures/Flont.png";
-    constexpr const wchar_t* TEX_PATH_ARROW_DOWN = L"Resources/Textures/Back.png";
-    constexpr const wchar_t* TEX_PATH_ARROW_LEFT = L"Resources/Textures/Left.png";
-    constexpr const wchar_t* TEX_PATH_ARROW_RIGHT = L"Resources/Textures/Right.png";
-    constexpr const char* UI_LAYOUT_JSON_PATH = "Resources/Data/ui_layout.json";
+    constexpr const wchar_t* TEX_PATH_ROLL_DICE = L"Resources/Textures/RollDice.png";   // ダイス振りボタン画像パス
+    constexpr const wchar_t* TEX_PATH_DICE_CHECK = L"Resources/Textures/DiceCheck.png"; // ダイス確認ボタン画像パス
+    constexpr const wchar_t* TEX_PATH_LOG = L"Resources/Textures/LOG.png";              // ログ開閉ボタン画像パス
+    constexpr const wchar_t* TEX_PATH_ARROW_UP = L"Resources/Textures/Flont.png";       // 上矢印ボタン画像パス
+    constexpr const wchar_t* TEX_PATH_ARROW_DOWN = L"Resources/Textures/Back.png";      // 下矢印ボタン画像パス
+    constexpr const wchar_t* TEX_PATH_ARROW_LEFT = L"Resources/Textures/Left.png";      // 左矢印ボタン画像パス
+    constexpr const wchar_t* TEX_PATH_ARROW_RIGHT = L"Resources/Textures/Right.png";    // 右矢印ボタン画像パス
+    constexpr const char* UI_LAYOUT_JSON_PATH = "Resources/Data/ui_layout.json";        // UIレイアウトJSONパス
 
-    constexpr float MOVE_SPEED_NORMAL = 2.0f;          // デバッグUI調整の通常移動スピード
-    constexpr float MOVE_SPEED_FAST = 10.0f;           // デバッグUI調整の高速移動スピード (Shift併用)
-    constexpr float MIN_BUTTON_SIZE = 10.0f;           // デバッグ調整での最小ボタン幅・高さ
+    constexpr float MOVE_SPEED_NORMAL = 2.0f;          // デバッグUI調整の通常移動速度（px/フレーム）
+    constexpr float MOVE_SPEED_FAST = 10.0f;           // デバッグUI調整の高速移動速度（Shift併用）
+    constexpr float MIN_BUTTON_SIZE = 10.0f;           // デバッグ調整での最小ボタン幅（px）
     constexpr float DEFAULT_ASPECT_RATIO = 0.5f;       // 幅0時のフォールバック縦横比
     constexpr float NORMAL_SCALE = 1.0f;               // 通常時スケール
     constexpr float HALF_SCALE = 0.5f;                 // 中心位置算出係数
     constexpr float BUTTON_SCALE_HOVER_NORMAL = 1.05f; // 通常ボタンホバー拡大倍率
     constexpr float BUTTON_SCALE_HOVER_ROLL = 1.08f;   // ダイス振りボタンホバー拡大倍率
     constexpr float ARROW_SCALE_HOVER = 1.1f;          // 矢印ボタンホバー拡大倍率
-    constexpr float ARROW_CENTER_X_OFFSET = 160.0f;    // 矢印群中心Xオフセット
-    constexpr float ARROW_CENTER_Y_OFFSET = 180.0f;    // 矢印群中心Yオフセット
+    constexpr float ARROW_CENTER_X_OFFSET = 160.0f;    // 矢印群中心Xオフセット（px）
+    constexpr float ARROW_CENTER_Y_OFFSET = 180.0f;    // 矢印群中心Yオフセット（px）
     constexpr float ARROW_SPACING_FACTOR = 0.85f;      // 矢印配置オフセット係数
     constexpr float RELATIVE_CORNER_THRESHOLD = 0.99f; // 右端・下端判定の相対比率閾値
     constexpr size_t BUTTON_CLICK_PARTICLES = 10;      // ボタン押下時の発生パーティクル数
 
-    constexpr LONG VIEWER_BTN_Y_TOP = 30;           // ビューワー用ボタン上端Y
-    constexpr LONG VIEWER_BTN_Y_BOTTOM = 70;        // ビューワー用ボタン下端Y
-    constexpr LONG VIEWER_RESET_OFFSET_RIGHT = 270; // ビューワーリセットボタン右位置オフセット
-    constexpr LONG VIEWER_RESET_WIDTH = 120;        // ビューワーリセットボタン幅
-    constexpr LONG VIEWER_CLOSE_OFFSET_RIGHT = 130; // ビューワー閉じるボタン右位置オフセット
-    constexpr LONG VIEWER_CLOSE_WIDTH = 120;        // ビューワー閉じるボタン幅
+    constexpr LONG VIEWER_BTN_Y_TOP = 30;           // ビューワー用ボタン上端Y（px）
+    constexpr LONG VIEWER_BTN_Y_BOTTOM = 70;        // ビューワー用ボタン下端Y（px）
+    constexpr LONG VIEWER_RESET_OFFSET_RIGHT = 270; // ビューワーリセットボタン右端オフセット（px）
+    constexpr LONG VIEWER_RESET_WIDTH = 120;        // ビューワーリセットボタン幅（px）
+    constexpr LONG VIEWER_CLOSE_OFFSET_RIGHT = 130; // ビューワー閉じるボタン右端オフセット（px）
+    constexpr LONG VIEWER_CLOSE_WIDTH = 120;        // ビューワー閉じるボタン幅（px）
 
     // ターン通知オーバーレイスタイル定数
-    constexpr float NOTICE_TEXT_X_RATIO = 0.5f;    // ターン通知表示位置X割合
-    constexpr float NOTICE_TEXT_Y_RATIO = 0.35f;   // ターン通知表示位置Y割合
-    constexpr float NOTICE_TEXT_CHAR_WIDTH = 8.0f; // ターン通知テキスト1文字幅
-    constexpr float NOTICE_BG_PADDING_TOP = 10.0f; // ターン通知帯の上余白
-    constexpr float NOTICE_BG_PADDING_BTM = 30.0f; // ターン通知帯の下余白
+    constexpr float NOTICE_TEXT_X_RATIO = 0.5f;    // ターン通知表示位置X比率
+    constexpr float NOTICE_TEXT_Y_RATIO = 0.35f;   // ターン通知表示位置Y比率
+    constexpr float NOTICE_TEXT_CHAR_WIDTH = 8.0f; // ターン通知テキスト1文字幅推定（px）
+    constexpr float NOTICE_BG_PADDING_TOP = 10.0f; // ターン通知帯の上余白（px）
+    constexpr float NOTICE_BG_PADDING_BTM = 30.0f; // ターン通知帯の下余白（px）
     constexpr float NOTICE_BG_ALPHA = 0.8f;        // ターン通知帯の不透明度
 }
 
@@ -125,7 +127,6 @@ void GamePlayUIController::FitLayoutAspectRatio(ID3D11ShaderResourceView* srv, U
     }
 }
 
-// 初期化
 void GamePlayUIController::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
     InitializeRenderResources(device, context);
@@ -137,7 +138,6 @@ void GamePlayUIController::Initialize(ID3D11Device* device, ID3D11DeviceContext*
     FitLayoutAspectRatio(m_rollDiceButtonTexture.Get(), m_rollLayout);
 }
 
-// リアルタイムUI調整＆セーブ入力処理
 void GamePlayUIController::UpdateDebugAdjustment(const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
                                                  const DirectX::Keyboard::State& kbState)
 {
@@ -149,6 +149,7 @@ void GamePlayUIController::UpdateDebugAdjustment(const DirectX::Keyboard::Keyboa
         }
     }
 
+    // F1押下ごとに調整対象ボタンを循環切替する
     if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::F1))
     {
         if (m_debugTarget == UIDebugTarget::None)
@@ -258,7 +259,6 @@ void GamePlayUIController::UpdateViewerButtonStates(const DirectX::Mouse::State&
     m_isDiceCheckBtnHovered = false;
 }
 
-// マウスホバーおよびレイアウト位置の更新
 void GamePlayUIController::Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight,
                                   bool isClient, PlayerType currentTurn, PlayerType myPlayerType, bool isWaitingForRoll,
                                   int remainingSteps, bool isAnyPieceMoving, bool isDiceViewerOpen, bool isGameOver,
@@ -361,6 +361,7 @@ void GamePlayUIController::DrawTextureButton(ID3D11DeviceContext* context, ID3D1
     const float bWidth = baseW * scale;
     const float bHeight = baseH * scale;
 
+    // 中心基準で拡大縮小するため、増分の半分だけ左上座標を補正する
     const float btnX = static_cast<float>(rect.left) - (bWidth - baseW) * UIControllerStyleConstants::HALF_SCALE;
     const float btnY = static_cast<float>(rect.top) - (bHeight - baseH) * UIControllerStyleConstants::HALF_SCALE;
 
@@ -439,7 +440,6 @@ void GamePlayUIController::DrawDebugHighlight(ID3D11DeviceContext* context, cons
     m_colorPrimitiveBatch->End();
 }
 
-// 描画処理
 void GamePlayUIController::Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                                   ID3D11Device* device, float screenWidth, float screenHeight, PlayerType currentTurn,
                                   PlayerType myPlayerType, bool isWaitingForRoll, int remainingSteps,
@@ -537,7 +537,6 @@ void GamePlayUIController::Render(ID3D11DeviceContext* context, const DirectX::C
     }
 }
 
-// ターン通知バナーのオーバーレイ描画
 void GamePlayUIController::RenderTurnNotice(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                                             Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight,
                                             const std::wstring& noticeText)

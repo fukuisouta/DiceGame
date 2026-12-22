@@ -7,23 +7,25 @@
 #include "CameraButton.h"
 #include <WICTextureLoader.h>
 
+// ============================================================================
 // カメラボタン用スタイル定数定義
+// ============================================================================
 namespace CameraButtonStyleConstants
 {
     constexpr const wchar_t* TEX_PATH_JPG = L"Resources/Textures/CAMERA.jpg"; // カメラボタンテクスチャ（JPG）
-    constexpr const wchar_t* TEX_PATH_PNG = L"Resources/Textures/CAMERA.png"; // カメラボタンテクスチャ（PNG）
+    constexpr const wchar_t* TEX_PATH_PNG =
+        L"Resources/Textures/CAMERA.png"; // カメラボタンテクスチャ（PNGフォールバック）
 
-    constexpr float DEFAULT_MARGIN = 20.0f;     // デフォルトマージン
-    constexpr float DEFAULT_TOP_BTN_W = 180.0f; // デフォルトの隣接ボタン幅
-    constexpr float DEFAULT_GAP_X = 15.0f;      // 隣接ボタンとの横間隔
-    constexpr float DEFAULT_BTN_WIDTH = 130.0f; // デフォルトボタン幅
-    constexpr float DEFAULT_BTN_HEIGHT = 60.0f; // デフォルトボタン高さ
+    constexpr float DEFAULT_MARGIN = 20.0f;     // デフォルト余白（px）
+    constexpr float DEFAULT_TOP_BTN_W = 180.0f; // デフォルトの隣接ボタン幅（px）
+    constexpr float DEFAULT_GAP_X = 15.0f;      // 隣接ボタンとの横間隔（px）
+    constexpr float DEFAULT_BTN_WIDTH = 130.0f; // デフォルトボタン幅（px）
+    constexpr float DEFAULT_BTN_HEIGHT = 60.0f; // デフォルトボタン高さ（px）
     constexpr float HALF_SCALE = 0.5f;          // 中心位置算出係数
     constexpr float NORMAL_SCALE = 1.0f;        // 通常時スケール
     constexpr float HOVER_SCALE = 1.05f;        // ホバー時拡大スケール
 }
 
-// 初期化
 void CameraButton::Initialize(ID3D11Device* device)
 {
     const HRESULT hr = DirectX::CreateWICTextureFromFile(device, CameraButtonStyleConstants::TEX_PATH_JPG, nullptr,
@@ -35,7 +37,6 @@ void CameraButton::Initialize(ID3D11Device* device)
     }
 }
 
-// 配置オブジェクトからの判定座標計算
 void CameraButton::SetFromPlacedObject(const PlacedObject& obj, float orthoWidth, float orthoHeight, float screenWidth,
                                        float screenHeight)
 {
@@ -44,6 +45,7 @@ void CameraButton::SetFromPlacedObject(const PlacedObject& obj, float orthoWidth
     const float topW = obj.position.y + (obj.scale.y * CameraButtonStyleConstants::HALF_SCALE);
     const float bottomW = obj.position.y - (obj.scale.y * CameraButtonStyleConstants::HALF_SCALE);
 
+    // 正射影ワールド座標をスクリーン左上原点座標へ変換する
     const float x1 = (CameraButtonStyleConstants::HALF_SCALE - leftW / orthoWidth) * screenWidth;
     const float x2 = (CameraButtonStyleConstants::HALF_SCALE - rightW / orthoWidth) * screenWidth;
     const float y1 = (CameraButtonStyleConstants::HALF_SCALE - topW / orthoHeight) * screenHeight;
@@ -71,7 +73,6 @@ void CameraButton::EnsureDefaultRect()
               static_cast<LONG>(margin + CameraButtonStyleConstants::DEFAULT_BTN_HEIGHT)};
 }
 
-// フレーム更新
 void CameraButton::Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight,
                           bool isDiceViewerOpen)
 {
@@ -105,7 +106,6 @@ void CameraButton::DrawTexturedQuad(DirectX::PrimitiveBatch<DirectX::VertexPosit
     primitiveBatch->DrawTriangle(v2, v1, v3);
 }
 
-// 描画処理
 void CameraButton::Render(ID3D11DeviceContext* context,
                           DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* primitiveBatch,
                           DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout)
@@ -123,6 +123,7 @@ void CameraButton::Render(ID3D11DeviceContext* context,
     const float bWidth = baseW * scale;
     const float bHeight = baseH * scale;
 
+    // 中心基準で拡大縮小するため、増分の半分だけ左上座標を補正する
     const float btnX = static_cast<float>(m_rect.left) - (bWidth - baseW) * CameraButtonStyleConstants::HALF_SCALE;
     const float btnY = static_cast<float>(m_rect.top) - (bHeight - baseH) * CameraButtonStyleConstants::HALF_SCALE;
 

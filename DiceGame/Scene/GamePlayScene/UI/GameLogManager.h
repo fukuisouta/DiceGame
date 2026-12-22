@@ -5,33 +5,37 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
+#include <cstdarg>
+#include <cwchar>
+#include <string>
+#include <vector>
 #include <d3d11.h>
-#include <SimpleMath.h>
-#include <PrimitiveBatch.h>
-#include <VertexTypes.h>
+#include <wrl/client.h>
+#include <CommonStates.h>
 #include <Effects.h>
 #include <Mouse.h>
-#include <CommonStates.h>
-#include <wrl/client.h>
-#include <vector>
-#include <string>
-#include <cwchar>
-#include <cstdarg>
+#include <PrimitiveBatch.h>
+#include <SimpleMath.h>
+#include <VertexTypes.h>
 
 namespace Imase
 {
     class DebugRenderer;
 }
 
+// ============================================================================
 // ログマネージャー定数定義
+// ============================================================================
 namespace LogConstants
 {
-    constexpr size_t FORMAT_BUFFER_SIZE = 512; // ログフォーマット用バッファサイズ
-    constexpr size_t STATUS_BUFFER_SIZE = 128; // ステータスバー文字列用バッファサイズ
+    constexpr size_t FORMAT_BUFFER_SIZE = 512; // ログフォーマット用バッファサイズ（文字数）
+    constexpr size_t STATUS_BUFFER_SIZE = 128; // ステータスバー文字列用バッファサイズ（文字数）
     constexpr int DEFAULT_MAX_TURNS = 30;      // デフォルト最大手数
 }
 
+// ============================================================================
 // 対戦行動ログの蓄積・チャット吹き出し表示およびUIボタン管理クラス
+// ============================================================================
 class GameLogManager
 {
 public:
@@ -44,22 +48,22 @@ public:
 
     struct LogEntry
     {
-        LogSpeaker speaker = LogSpeaker::System;
-        std::wstring text = {};
-        size_t lineCount = 1;
-        size_t maxLineChars = 1;
+        LogSpeaker speaker = LogSpeaker::System; // 発言者区分
+        std::wstring text = {};                  // 折り返し整形済みテキスト
+        size_t lineCount = 1;                    // 行数
+        size_t maxLineChars = 1;                 // 最長行の文字数
     };
 
     GameLogManager() = default;
     ~GameLogManager() = default;
 
-    // テクスチャ・入力レイアウト等の初期化を行う関数
+    /// @brief テクスチャおよび入力レイアウト等の初期化を行う
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // メッセージ文字列を話者分類および折り返し整形して履歴へ追加する関数
+    /// @brief メッセージ文字列を話者分類および折り返し整形して履歴へ追加する
     void AddLog(const std::wstring& message);
 
-    // 書式付き文字列をログへ追加する関数
+    /// @brief 書式付き文字列を整形してログへ追加する
     void AddLogFormat(const wchar_t* fmt, ...)
     {
         wchar_t buffer[LogConstants::FORMAT_BUFFER_SIZE] = {};
@@ -70,37 +74,45 @@ public:
         AddLog(buffer);
     }
 
-    // マウスホバーおよびログウィンドウ内のホイールスクロールを更新する関数
+    /// @brief マウスホバー判定およびログウィンドウ内のホイールスクロールを更新する
     void Update(const DirectX::Mouse::State& mouseState, float screenWidth, float screenHeight);
 
-    // チャット形式ログウィンドウ全体の描画を行う関数
+    /// @brief チャット形式ログウィンドウ全体の描画を行う
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor, DirectX::BasicEffect* effectColor,
                 float screenWidth, float screenHeight, int currentTurn = 0,
                 int maxTurns = LogConstants::DEFAULT_MAX_TURNS, int p1PaintedTiles = 0, int p2PaintedTiles = 0,
                 bool showPaintedTiles = true);
 
-    // ログ開閉UIボタンを描画する関数
+    /// @brief ログ開閉UIボタンを描画する
     void RenderButton(ID3D11DeviceContext* context, DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* batch,
                       DirectX::BasicEffect* effect, ID3D11InputLayout* inputLayout);
 
-    // ログウィンドウの表示・非表示を切り替える関数
+    /// @brief ログウィンドウの表示・非表示を切り替える
     void ToggleWindow();
 
+    /// @brief ログボタンがホバー中であるかを返す
     bool IsButtonHovered() const
     {
         return m_isButtonHovered;
     }
+
+    /// @brief ログボタンがこのフレームでクリックされたかを返す
     bool IsButtonClicked(DirectX::Mouse::ButtonStateTracker& tracker) const;
+
+    /// @brief ログウィンドウが現在表示中であるかを返す
     bool IsWindowVisible() const
     {
         return m_showLogWindow;
     }
 
+    /// @brief ログボタンの判定矩形を取得する
     const RECT& GetButtonRect() const
     {
         return m_logButtonRect;
     }
+
+    /// @brief ログボタンの判定矩形を設定する
     void SetButtonRect(const RECT& rect)
     {
         m_logButtonRect = rect;
@@ -109,46 +121,46 @@ public:
 private:
     struct LayoutItem
     {
-        size_t logIndex = 0;
-        float boxX = 0.0f;
-        float boxY = 0.0f;
-        float boxW = 0.0f;
-        float boxH = 0.0f;
+        size_t logIndex = 0; // 対象ログのインデックス
+        float boxX = 0.0f;   // 吹き出し左上X座標
+        float boxY = 0.0f;   // コンテンツ先頭からの相対Y座標
+        float boxW = 0.0f;   // 吹き出し幅
+        float boxH = 0.0f;   // 吹き出し高さ
     };
 
     struct PanelBounds
     {
-        float panelX = 0.0f;
-        float panelY = 0.0f;
-        float panelW = 0.0f;
-        float panelH = 0.0f;
-        float statusBarY = 0.0f;
-        float contentTop = 0.0f;
-        float contentBottom = 0.0f;
-        float contentHeight = 0.0f;
+        float panelX = 0.0f;        // パネル左上X座標
+        float panelY = 0.0f;        // パネル左上Y座標
+        float panelW = 0.0f;        // パネル幅
+        float panelH = 0.0f;        // パネル高さ
+        float statusBarY = 0.0f;    // ステータスバー上端Y座標
+        float contentTop = 0.0f;    // ログ表示領域の上端Y座標
+        float contentBottom = 0.0f; // ログ表示領域の下端Y座標
+        float contentHeight = 0.0f; // ログ表示領域の高さ
     };
 
-    // メッセージ先頭文字列から話者（自分・相手・システム）を判定するヘルパー関数
+    /// @brief メッセージ先頭文字列から話者（自分・相手・システム）を判定する
     static LogSpeaker DetectSpeaker(const std::wstring& message);
 
-    // 1行あたりの最大文字数でメッセージを改行整形するヘルパー関数
+    /// @brief 1行あたりの最大文字数でメッセージを改行整形する
     static std::wstring WrapLogText(const std::wstring& message, size_t& outLineCount, size_t& outMaxChars);
 
-    // ウィンドウパネルとコンテンツ領域の座標境界を算出するヘルパー関数
+    /// @brief ウィンドウパネルとコンテンツ領域の座標境界を算出する
     PanelBounds CalculatePanelBounds(float screenWidth, float screenHeight) const;
 
-    // 各ログエントリの吹き出し配置レイアウトを計算するヘルパー関数
+    /// @brief 各ログエントリの吹き出し配置レイアウトを計算する
     std::vector<LayoutItem> BuildLayout(const PanelBounds& bounds, float& outBaseOffsetY);
 
-    // ログウィンドウ背景・ヘッダー・ステータスバーを描画するヘルパー関数
+    /// @brief ログウィンドウ背景・ヘッダー・ステータスバーを描画する
     void RenderPanelBackground(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
                                const PanelBounds& bounds, float screenWidth, float screenHeight) const;
 
-    // 各ログ吹き出しの枠・塗りつぶし・しっぽポリゴンを描画するヘルパー関数
+    /// @brief 各ログ吹き出しの枠・塗りつぶし・しっぽポリゴンを描画する
     void RenderBubbles(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor, const PanelBounds& bounds,
                        const std::vector<LayoutItem>& layoutItems, float baseOffsetY) const;
 
-    // ヘッダー・戦況ステータス・各吹き出し内テキストを描画するヘルパー関数
+    /// @brief ヘッダー・戦況ステータス・各吹き出し内テキストを描画する
     void RenderTexts(Imase::DebugRenderer& debugRenderer, const PanelBounds& bounds,
                      const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn, int maxTurns,
                      int p1PaintedTiles, int p2PaintedTiles, bool showPaintedTiles) const;

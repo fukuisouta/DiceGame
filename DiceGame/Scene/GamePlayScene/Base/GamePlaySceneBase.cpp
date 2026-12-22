@@ -93,14 +93,14 @@ void GamePlaySceneBase::SetupDropAndNetwork(GameContext& gameContext)
         }
     }
 
-    NetworkSyncCoordinator::Dependencies syncDeps = {};
-    syncDeps.gameLogic = &m_gameLogic;
-    syncDeps.firstTurnController = &m_firstTurnController;
-    syncDeps.logManager = &m_logManager;
-    syncDeps.movementController = &m_movementController;
-    syncDeps.turnManager = &m_turnManager;
-    syncDeps.hasClickedRollThisTurn = &m_hasClickedRollThisTurn;
-    m_networkSyncCoordinator.BindCallbacks(gameContext, syncDeps);
+    NetworkSyncCoordinator::Dependencies syncDependencies = {};
+    syncDependencies.gameLogic = &m_gameLogic;
+    syncDependencies.firstTurnController = &m_firstTurnController;
+    syncDependencies.logManager = &m_logManager;
+    syncDependencies.movementController = &m_movementController;
+    syncDependencies.turnManager = &m_turnManager;
+    syncDependencies.hasClickedRollThisTurn = &m_hasClickedRollThisTurn;
+    m_networkSyncCoordinator.BindCallbacks(gameContext, syncDependencies);
 }
 
 void GamePlaySceneBase::OnEnter(GameContext& gameContext)
@@ -115,15 +115,15 @@ void GamePlaySceneBase::OnEnter(GameContext& gameContext)
 
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
-    const auto outputSize = gameContext.deviceResources.GetOutputSize();
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 
-   
     InitializeCoreSystems(device, context);
     InitializeUIAndVisuals(gameContext, device, context, screenWidth, screenHeight);
     SetupDropAndNetwork(gameContext);
 
+    // 既定はオリジナルモードとして初期化し、派生側 OnModeEnter で必要な場合のみアドバンスへ切り替える
     m_gameLogic.SetAdvanceMode(false);
     OnModeEnter(gameContext);
     m_ai.SetRuleMode(m_gameLogic.IsAdvanceMode() ? GameRuleMode::Advance : GameRuleMode::Original);
@@ -132,11 +132,11 @@ void GamePlaySceneBase::OnEnter(GameContext& gameContext)
 
 void GamePlaySceneBase::LoadDiceFaceTextures(ID3D11Device* device)
 {
-    for (int i = 1; i <= GamePlayBaseConstants::DICE_FACE_COUNT; ++i)
+    for (int faceIndex = 1; faceIndex <= GamePlayBaseConstants::DICE_FACE_COUNT; ++faceIndex)
     {
-        const std::wstring texPath = L"Resources/Textures/Count" + std::to_wstring(i) + L".png";
-        DirectX::CreateWICTextureFromFile(device, texPath.c_str(), nullptr,
-                                          m_diceCountTextures[i].ReleaseAndGetAddressOf());
+        const std::wstring texturePath = L"Resources/Textures/Count" + std::to_wstring(faceIndex) + L".png";
+        DirectX::CreateWICTextureFromFile(device, texturePath.c_str(), nullptr,
+                                          m_diceCountTextures[faceIndex].ReleaseAndGetAddressOf());
     }
 }
 
@@ -145,23 +145,23 @@ void GamePlaySceneBase::LoadDiceFaceTextures(ID3D11Device* device)
 // ============================================================================
 void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
-    const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
-    auto& kb = gameContext.keyboardTracker;
-    const auto kbState = DirectX::Keyboard::Get().GetState();
-    const auto mouseState = DirectX::Mouse::Get().GetState();
+    const float deltaTime = static_cast<float>(gameContext.timer.GetElapsedSeconds());
+    auto& keyboardTracker = gameContext.keyboardTracker;
+    const DirectX::Keyboard::State keyboardState = DirectX::Keyboard::Get().GetState();
+    const DirectX::Mouse::State mouseState = DirectX::Mouse::Get().GetState();
     static DirectX::Mouse::ButtonStateTracker mouseTracker;
     mouseTracker.Update(mouseState);
 
-    const auto outputSize = gameContext.deviceResources.GetOutputSize();
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 
     gameContext.networkManager.DispatchPackets();
-    m_uiController.UpdateDebugAdjustment(kb, kbState);
+    m_uiController.UpdateDebugAdjustment(keyboardTracker, keyboardState);
 
     // Ctrl + T で「再度Ctrl+Tが押されるまでAI同士で強化学習しながら超高速連戦する」モードを切り替え
-    const bool isCtrlHeld = kbState.LeftControl || kbState.RightControl;
-    if (isCtrlHeld && kb.IsKeyPressed(DirectX::Keyboard::T))
+    const bool isCtrlHeld = keyboardState.LeftControl || keyboardState.RightControl;
+    if (isCtrlHeld && keyboardTracker.IsKeyPressed(DirectX::Keyboard::T))
     {
         m_ai.ToggleAutoFastBattle();
     }
@@ -171,12 +171,12 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
          gameContext.networkManager.GetAssignedPlayerType() == GamePlayBaseConstants::PLAYER_ROLE_SECOND);
     const PlayerType myPlayerType = isPlayer2 ? PlayerType::Player2 : PlayerType::Player1;
 
-    m_cameraManager.Update(dt, kbState, kb, isPlayer2);
-    m_particleManager.Update(dt);
+    m_cameraManager.Update(deltaTime, keyboardState, keyboardTracker, isPlayer2);
+    m_particleManager.Update(deltaTime);
 
     // 高速バトル連戦中のリスタート直後は、イントロ演出を瞬時消化して即バトルに入る
-    const float introDt = m_ai.IsAutoFastBattle() ? (dt * 60.0f) : dt;
-    if (UpdateIntroPhases(introDt, gameContext))
+    const float introDeltaTime = m_ai.IsAutoFastBattle() ? (deltaTime * 60.0f) : deltaTime;
+    if (UpdateIntroPhases(introDeltaTime, gameContext))
     {
         return;
     }
@@ -193,8 +193,8 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
     m_logManager.SetButtonRect(logRect);
     m_logManager.Update(mouseState, screenWidth, screenHeight);
 
-    if (m_diceViewerController.Update(dt, mouseState, mouseTracker, kb, m_uiController, GetTargetDiceInstance(),
-                                      screenWidth, screenHeight))
+    if (m_diceViewerController.Update(deltaTime, mouseState, mouseTracker, keyboardTracker, m_uiController,
+                                      GetTargetDiceInstance(), screenWidth, screenHeight))
     {
         return;
     }
@@ -202,32 +202,32 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
     // 超高速バトル中は1フレームあたりの時間倍率＆反復回数を引き上げて約20倍速化
     const bool isFastBattle = m_ai.IsAutoFastBattle();
     const int fastSubSteps = isFastBattle ? 8 : 1;
-    const float simDt = isFastBattle ? (dt * 2.5f) : dt;
+    const float simulationDeltaTime = isFastBattle ? (deltaTime * 2.5f) : deltaTime;
 
     for (int step = 0; step < fastSubSteps; ++step)
     {
-        if (HandleDebugShortcuts(kbState, kb))
+        if (HandleDebugShortcuts(keyboardState, keyboardTracker))
         {
             return;
         }
 
-        m_turnManager.Update(simDt, m_gameLogic, m_ai, m_logManager, gameContext.networkManager.IsConnected(),
-                             myPlayerType);
+        m_turnManager.Update(simulationDeltaTime, m_gameLogic, m_ai, m_logManager,
+                             gameContext.networkManager.IsConnected(), myPlayerType);
 
         if (isFastBattle)
         {
-            m_ai.Update(m_gameLogic, simDt);
+            m_ai.Update(m_gameLogic, simulationDeltaTime);
         }
 
-        if (UpdateMatchJudge(sceneController, gameContext, mouseState, mouseTracker, kb, myPlayerType))
+        if (UpdateMatchJudge(sceneController, gameContext, mouseState, mouseTracker, keyboardTracker, myPlayerType))
         {
             return;
         }
 
-        OnModeUpdate(simDt, gameContext);
-        m_gameLogic.Update(simDt);
-        m_field.Update(simDt);
-        m_knockbackManager.Update(simDt);
+        OnModeUpdate(simulationDeltaTime, gameContext);
+        m_gameLogic.Update(simulationDeltaTime);
+        m_field.Update(simulationDeltaTime);
+        m_knockbackManager.Update(simulationDeltaTime);
 
         if (!isFastBattle)
         {
@@ -251,36 +251,37 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
         }
         else
         {
-            HandlePlayerTurnInput(gameContext, mouseState, mouseTracker, kb, kbState, screenWidth, screenHeight,
-                                  isPlayer2, myPlayerType);
+            HandlePlayerTurnInput(gameContext, mouseState, mouseTracker, keyboardTracker, keyboardState, screenWidth,
+                                  screenHeight, isPlayer2, myPlayerType);
         }
     }
 
     m_gameLogic.SetCursorPosition(m_movementController.GetCursorX(), m_movementController.GetCursorY());
 }
 
-bool GamePlaySceneBase::UpdateIntroPhases(float dt, GameContext& gameContext)
+bool GamePlaySceneBase::UpdateIntroPhases(float deltaTime, GameContext& gameContext)
 {
-    return m_firstTurnController.UpdateIntroSequence(dt, gameContext, m_dropAnimator, m_gameLogic, m_turnManager,
+    return m_firstTurnController.UpdateIntroSequence(deltaTime, gameContext, m_dropAnimator, m_gameLogic, m_turnManager,
                                                      m_logManager, m_networkSyncCoordinator, m_hasClickedRollThisTurn);
 }
 
-bool GamePlaySceneBase::HandleDebugShortcuts(const DirectX::Keyboard::State& kbState,
-                                             DirectX::Keyboard::KeyboardStateTracker& kb)
+bool GamePlaySceneBase::HandleDebugShortcuts(const DirectX::Keyboard::State& keyboardState,
+                                             DirectX::Keyboard::KeyboardStateTracker& keyboardTracker)
 {
-    return m_judgeManager && m_judgeManager->HandleDebugShortcuts(kbState, kb);
+    return m_judgeManager && m_judgeManager->HandleDebugShortcuts(keyboardState, keyboardTracker);
 }
 
 bool GamePlaySceneBase::UpdateMatchJudge(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
                                          const DirectX::Mouse::State& mouseState,
                                          DirectX::Mouse::ButtonStateTracker& mouseTracker,
-                                         DirectX::Keyboard::KeyboardStateTracker& kb, PlayerType myPlayerType)
+                                         DirectX::Keyboard::KeyboardStateTracker& keyboardTracker,
+                                         PlayerType myPlayerType)
 {
     GameJudgeManager::Action action = GameJudgeManager::Action::None;
     const bool isAnimating = m_gameLogic.IsAnyPieceMoving() || m_knockbackManager.IsAnyActive();
     const bool isMatchEnded =
         m_judgeManager && m_judgeManager->EvaluateOrUpdate(m_gameLogic, myPlayerType, isAnimating, mouseState,
-                                                           mouseTracker, kb, &m_logManager, action);
+                                                           mouseTracker, keyboardTracker, &m_logManager, action);
 
     if (!isMatchEnded)
     {
@@ -315,15 +316,15 @@ void GamePlaySceneBase::HandleGlobalUIButtons(const DirectX::Mouse::State& mouse
 
 void GamePlaySceneBase::HandlePlayerTurnInput(GameContext& gameContext, const DirectX::Mouse::State& mouseState,
                                               DirectX::Mouse::ButtonStateTracker& mouseTracker,
-                                              DirectX::Keyboard::KeyboardStateTracker& kb,
-                                              const DirectX::Keyboard::State& kbState, float screenWidth,
+                                              DirectX::Keyboard::KeyboardStateTracker& keyboardTracker,
+                                              const DirectX::Keyboard::State& keyboardState, float screenWidth,
                                               float screenHeight, bool isPlayer2, PlayerType myPlayerType)
 {
-    m_movementController.UpdateTurnInput(gameContext, mouseState, mouseTracker, kb, kbState, screenWidth, screenHeight,
-                                         isPlayer2, myPlayerType, m_gameLogic, m_logManager, m_uiController,
-                                         m_cameraManager, m_field, m_particleManager, m_hasClickedRollThisTurn,
-                                         IsModeSelectingTarget(), [this, &gameContext](int gx, int gy)
-                                         { OnModeGridClicked(gx, gy, gameContext); });
+    m_movementController.UpdateTurnInput(
+        gameContext, mouseState, mouseTracker, keyboardTracker, keyboardState, screenWidth, screenHeight, isPlayer2,
+        myPlayerType, m_gameLogic, m_logManager, m_uiController, m_cameraManager, m_field, m_particleManager,
+        m_hasClickedRollThisTurn, IsModeSelectingTarget(),
+        [this, &gameContext](int gridX, int gridY) { OnModeGridClicked(gridX, gridY, gameContext); });
 }
 
 // ============================================================================
@@ -352,6 +353,7 @@ void GamePlaySceneBase::Render3DWorld(ID3D11DeviceContext* context, DirectX::Com
 void GamePlaySceneBase::Render2DOverlays(GameContext& gameContext, ID3D11Device* device, ID3D11DeviceContext* context,
                                          float screenWidth, float screenHeight, bool isPlayer2, PlayerType myPlayerType)
 {
+    (void)isPlayer2;
     OnModeRender2D(context, screenWidth, screenHeight, gameContext);
 
     const bool isGameOver = m_judgeManager ? m_judgeManager->IsGameOver() : false;
@@ -367,7 +369,7 @@ void GamePlaySceneBase::Render2DOverlays(GameContext& gameContext, ID3D11Device*
 
     m_particleManager.Render(context, screenWidth, screenHeight, gameContext.commonStates);
 
-   m_logManager.Render(context, gameContext.commonStates, gameContext.debugRenderer, m_uiController.GetColorBatch(),
+    m_logManager.Render(context, gameContext.commonStates, gameContext.debugRenderer, m_uiController.GetColorBatch(),
                         m_uiController.GetColorEffect(), screenWidth, screenHeight, m_gameLogic.GetCurrentTurnCount(),
                         DiceBattleConstants::MAX_TURNS, m_gameLogic.GetPaintedTileCount(PlayerType::Player1),
                         m_gameLogic.GetPaintedTileCount(PlayerType::Player2), m_gameLogic.IsAdvanceMode());
@@ -391,7 +393,7 @@ void GamePlaySceneBase::Render(GameContext& gameContext)
 {
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
-    const auto outputSize = gameContext.deviceResources.GetOutputSize();
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 

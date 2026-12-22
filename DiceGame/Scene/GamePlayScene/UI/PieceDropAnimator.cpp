@@ -5,11 +5,10 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "PieceDropAnimator.h"
-#include <random>
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <random>
 
-// 既存の登録状態をクリアし、盤面配列内の有効な全コマを落下演出対象として一括登録する
 void PieceDropAnimator::RegisterPieces(const std::vector<BoardPiece>& pieces, float dropHeight)
 {
     Clear();
@@ -22,7 +21,6 @@ void PieceDropAnimator::RegisterPieces(const std::vector<BoardPiece>& pieces, fl
     }
 }
 
-// 単体コマの落下開始高度・ランダム開始遅延・ランダム回転軸・90度単位の最終目標姿勢を設定して登録する
 void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::SimpleMath::Vector3& targetPos,
                                  float dropHeight)
 {
@@ -53,6 +51,7 @@ void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::Simp
     }
     state.randomRotAxis = axis;
 
+    // 着地時に盤面へ水平に収まるよう、最終目標姿勢を90度単位で決定する
     const int rotXSteps = snapDist(rng);
     const int rotYSteps = snapDist(rng);
     state.targetRot = DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(rotYSteps * DirectX::XM_PIDIV2,
@@ -61,7 +60,6 @@ void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::Simp
     m_dropPieces.push_back(state);
 }
 
-// 単一コマのディレイ減算およびイーズアウト補間座標・スピン回転姿勢を計算してダイスへ反映する
 void PieceDropAnimator::UpdateSinglePiece(DropPieceState& piece, float dt)
 {
     if (piece.delay > 0.0f)
@@ -86,6 +84,7 @@ void PieceDropAnimator::UpdateSinglePiece(DropPieceState& piece, float dt)
     const DirectX::SimpleMath::Vector3 currentPos =
         DirectX::SimpleMath::Vector3::Lerp(piece.startPos, piece.targetPos, easeY);
 
+    // 終盤に向けてスピン角度を0へ収束させつつ、目標姿勢へ球面線形補間する
     const float spinAngle = (1.0f - t) * DirectX::XM_2PI * DropAnimatorConstants::SPIN_TURNS;
     const DirectX::SimpleMath::Quaternion spinRot =
         DirectX::SimpleMath::Quaternion::CreateFromAxisAngle(piece.randomRotAxis, spinAngle);
@@ -99,7 +98,6 @@ void PieceDropAnimator::UpdateSinglePiece(DropPieceState& piece, float dt)
     }
 }
 
-// 登録されている全コマの落下アニメーションを1フレーム分進める
 void PieceDropAnimator::Update(float dt)
 {
     for (auto& piece : m_dropPieces)
@@ -108,7 +106,6 @@ void PieceDropAnimator::Update(float dt)
     }
 }
 
-// 登録されているすべてのコマの進行度（progress）が1.0fに到達したかを判定する
 bool PieceDropAnimator::IsFinished() const
 {
     for (const auto& piece : m_dropPieces)
@@ -121,7 +118,6 @@ bool PieceDropAnimator::IsFinished() const
     return true;
 }
 
-// 登録済みの全コマ落下状態リストを空にクリアする
 void PieceDropAnimator::Clear()
 {
     m_dropPieces.clear();

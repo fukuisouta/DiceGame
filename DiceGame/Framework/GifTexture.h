@@ -8,52 +8,59 @@
 #include <d3d11.h>
 #include <wincodec.h>
 #include <wrl/client.h>
-#include <vector>
 #include <string>
+#include <vector>
 
-// GIFテクスチャ用定数定義
+// ============================================================================
+// GIFテクスチャ再生用定数定義
+// ============================================================================
 namespace GifTextureConstants
 {
-    constexpr float DEFAULT_FRAME_DELAY_SECONDS = 0.1f; // フレーム遅延時間のデフォルト値（秒）
+    constexpr float DEFAULT_FRAME_DELAY_SECONDS = 0.1f; // メタデータ欠損・0秒指定時に使う安全用の表示時間（秒）
 }
 
-// GIFアニメーションの1フレーム分のテクスチャと表示時間を保持する構造体
+// ============================================================================
+// GIFアニメーションの1フレーム分のデータ
+// ============================================================================
 struct GifFrame
 {
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture = nullptr;    // フレームのシェーダーリソースビュー
-    float delaySeconds = GifTextureConstants::DEFAULT_FRAME_DELAY_SECONDS; // このフレームの表示時間（秒）
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture = nullptr;    // フレーム描画用のSRV
+    float delaySeconds = GifTextureConstants::DEFAULT_FRAME_DELAY_SECONDS; // このフレームを表示する秒数
 };
 
-// アニメーションGIFを読み込み、フレームアニメーション更新および現在フレーム取得を行うクラス
+// ============================================================================
+// アニメーションGIFのデコード・フレーム更新・現在テクスチャ取得クラス
+// ============================================================================
 class GifTexture
 {
 public:
     GifTexture() = default;
     ~GifTexture() = default;
 
-    // 指定されたGIFファイルから全フレームをデコードしてD3D11テクスチャを生成する関数
-    // 引数 device: Direct3D11デバイス, filePath: GIFファイルのワイド文字列パス
-    // 戻り値: 1フレーム以上の読み込みに成功した場合 true
+    /// @brief 指定したGIFファイルから全フレームをデコードし、D3D11テクスチャとして保持する
+    /// @param device Direct3D 11 デバイス
+    /// @param filePath GIFファイルのワイド文字列パス
+    /// @return 1フレーム以上の読み込みに成功した場合 true
     bool LoadFromFile(ID3D11Device* device, const std::wstring& filePath);
 
-    // 経過時間に応じてアニメーションの再生フレームを更新する関数
-    // 引数 dt: デルタタイム（秒）
-    void Update(float dt);
+    /// @brief 経過時間に応じて現在表示するフレームインデックスを進める
+    /// @param deltaTime 前フレームからの経過時間（秒）
+    void Update(float deltaTime);
 
-    // 現在表示すべきフレームのシェーダーリソースビューを取得する関数
-    // 戻り値: 現在のフレームテクスチャポインタ（未ロード時は nullptr）
+    /// @brief 現在表示すべきフレームのシェーダーリソースビューを取得する
+    /// @return 現在のフレームテクスチャ（未ロード時は nullptr）
     ID3D11ShaderResourceView* GetCurrentTexture() const;
 
 private:
-    // 1フレーム分のビットマップデコード結果からD3D11テクスチャとSRVを生成するヘルパー関数
+    /// @brief WICの1フレームデコード結果を32bit RGBAへ変換し、D3D11テクスチャ・SRVを作成する
     static Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>
     CreateFrameTexture(ID3D11Device* device, IWICImagingFactory* wicFactory, IWICBitmapFrameDecode* frameDecode);
 
-    // 1フレーム分のGIFメタデータから表示遅延時間（秒）を取得するヘルパー関数
+    /// @brief GIFフレームのメタデータ（/grhctl/Delay）から表示遅延時間（秒）を取り出す
     static float ExtractFrameDelaySeconds(IWICBitmapFrameDecode* frameDecode);
 
 private:
-    std::vector<GifFrame> m_frames = {}; // デコード済みフレーム配列
-    size_t m_currentFrameIndex = 0;      // 現在再生中のフレームインデックス
-    float m_frameTimer = 0.0f;           // 現在フレームの経過時間タイマー（秒）
+    std::vector<GifFrame> m_frames = {}; // デコード済みの全アニメーションフレーム
+    size_t m_currentFrameIndex = 0;      // 現在表示しているフレーム番号
+    float m_frameTimer = 0.0f;           // 現在フレームでの経過時間（秒）
 };

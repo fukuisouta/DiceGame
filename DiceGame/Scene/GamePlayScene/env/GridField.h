@@ -13,11 +13,13 @@
 #include <CommonStates.h>
 #include <Effects.h>
 #include <PrimitiveBatch.h>
-#include <VertexTypes.h>
 #include <SimpleMath.h>
+#include <VertexTypes.h>
 #include "DiceBattleGame.h"
 
+// ============================================================================
 // グリッド盤面基本定数定義
+// ============================================================================
 namespace GridFieldConstants
 {
     constexpr int REVIVE_ROW_1 = 6;               // 蘇生可能行1
@@ -30,28 +32,32 @@ namespace GridFieldConstants
     constexpr float RAY_EPSILON = 0.0001f;        // レイ平面交差判定のゼロ除算防止閾値
 }
 
+// ============================================================================
 // 移動可能マス情報構造体
+// ============================================================================
 struct MovableTileInfo
 {
-    int gridX = 0;
-    int gridY = 0;
-    int expectedFace = 0;
+    int gridX = 0;        // 移動先のグリッドX座標
+    int gridY = 0;        // 移動先のグリッドY座標
+    int expectedFace = 0; // そのマスへ移動した際に上面へ来る予測出目
 };
 
+// ============================================================================
 // 盤面グリッドフィールド描画・座標変換クラス
+// ============================================================================
 class GridField
 {
 public:
     GridField() = default;
     ~GridField() = default;
 
-    // 盤面サイズおよび描画用プリミティブバッチ・シェーダーの初期化を行う関数
+    /// @brief 盤面サイズおよび描画用プリミティブバッチ・シェーダーを初期化する
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height, float cellSize);
 
-    // フレーム更新処理を行う関数
-    void Update(float dt);
+    /// @brief フレーム更新処理を行う
+    void Update(float deltaTime);
 
-    // 盤面全体の床・陣地カラー・格子線・各種ハイライト・出目予測アイコンを描画する関数
+    /// @brief 盤面全体の床・陣地カラー・格子線・各種ハイライト・出目予測アイコンを描画する
     void Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                 const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj, int cursorX,
                 int cursorY, int selectedX, int selectedY, bool isReviveMode = false,
@@ -60,8 +66,9 @@ public:
                 int kingAllowedMaxY = GridFieldConstants::INVALID_GRID_COORD,
                 const std::vector<std::vector<TileColor>>& tileColors = {});
 
-    // ワールド空間のレイと盤面平面(Y=0)の交点から格子座標(gridX, gridY)を算出する関数
-    bool RayToGrid(const DirectX::SimpleMath::Vector3& rayOrigin, const DirectX::SimpleMath::Vector3& rayDir,
+    /// @brief ワールド空間のレイと盤面平面(Y=0)の交点から格子座標(gridX, gridY)を算出する
+    /// @return 盤面と交差して座標を算出できた場合 true
+    bool RayToGrid(const DirectX::SimpleMath::Vector3& rayOrigin, const DirectX::SimpleMath::Vector3& rayDirection,
                    int& outGridX, int& outGridY) const;
 
     float GetCellSize() const
@@ -80,35 +87,35 @@ public:
     }
 
 private:
-    // ダイス出目予測アイコン用テクスチャ（1〜6）を読み込む関数
+    /// @brief ダイス出目予測アイコン用テクスチャ（1〜6）を読み込む
     void LoadFaceTextures(ID3D11Device* device);
 
-    // 床面ポリゴンとプレイヤー陣地カラーを描画する関数
+    /// @brief 床面ポリゴンとプレイヤー陣地カラーを描画する
     void RenderFloorAndTerritories(float startX, float startZ, float endX, float endZ,
                                    const std::vector<std::vector<TileColor>>& tileColors);
 
-    // 床面輝度に応じた色でグリッド格子線を描画する関数
+    /// @brief 床面輝度に応じたコントラスト色でグリッド格子線を描画する
     void RenderGridLines(float startX, float startZ, float endX, float endZ);
 
-    // 指定した1マスの塗りつぶしおよび外枠線を描画するヘルパー関数
+    /// @brief 指定した1マスの塗りつぶしおよび外枠線を描画する
     void DrawCellFill(int gridX, int gridY, float startX, float startZ, const DirectX::SimpleMath::Color& fillColor,
                       const DirectX::SimpleMath::Color& borderColor);
 
-    // 移動可能範囲・蘇生エリア・選択中マス・カーソルマスのハイライトを描画する関数
+    /// @brief 移動可能範囲・蘇生エリア・選択中マス・カーソルマスのハイライトを描画する
     void RenderHighlights(float startX, float startZ, int cursorX, int cursorY, int selectedX, int selectedY,
                           bool isReviveMode, const std::vector<MovableTileInfo>& movableTiles, int kingAllowedMinY,
                           int kingAllowedMaxY);
 
-    // 移動先マス上へ出目予測アイコンテクスチャを描画する関数
+    /// @brief 移動先マス上へ出目予測アイコンテクスチャを描画する
     void RenderExpectedFaceIcons(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                                  const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj,
                                  float startX, float startZ, const std::vector<MovableTileInfo>& movableTiles);
 
 private:
     ID3D11Device* m_device = nullptr;
-    int m_width = 0;
-    int m_height = 0;
-    float m_cellSize = 0.0f;
+    int m_width = 0;         // 盤面の横マス数
+    int m_height = 0;        // 盤面の縦マス数
+    float m_cellSize = 0.0f; // 1マスのワールド幅
 
     DirectX::SimpleMath::Color m_floorColor = DirectX::SimpleMath::Color(1.0f, 1.0f, 1.0f, 1.0f);
 

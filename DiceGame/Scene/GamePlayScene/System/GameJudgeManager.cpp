@@ -5,10 +5,13 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "GameJudgeManager.h"
+#include <cwchar>
 #include "GameLogManager.h"
 #include "ImaseLib/DebugRenderer.h"
-#include <cwchar>
 
+// ============================================================================
+// リザルトダイアログ描画スタイル定数定義
+// ============================================================================
 namespace JudgeStyleConstants
 {
     constexpr float HALF_SCALE = 0.5f;
@@ -54,6 +57,9 @@ void GameJudgeManager::Initialize(ID3D11Device* device, ID3D11DeviceContext* con
     m_compareText.clear();
 }
 
+//--------------------------------------------------------------------------------------
+// 決着理由・スコア内訳構築およびログ出力
+//--------------------------------------------------------------------------------------
 void GameJudgeManager::BuildScoreBreakdown(const DiceBattleGame& gameLogic)
 {
     const bool isTurnLimit = (gameLogic.GetCurrentTurnCount() >= DiceBattleConstants::MAX_TURNS);
@@ -111,16 +117,24 @@ void GameJudgeManager::BuildScoreBreakdown(const DiceBattleGame& gameLogic)
         if (piece.owner == PlayerType::Player1)
         {
             if (piece.type == PieceType::King)
+            {
                 p1KingAlive = true;
+            }
             else
+            {
                 p1PawnCount++;
+            }
         }
         else
         {
             if (piece.type == PieceType::King)
+            {
                 p2KingAlive = true;
+            }
             else
+            {
                 p2PawnCount++;
+            }
         }
     }
 
@@ -225,6 +239,7 @@ void GameJudgeManager::JudgeGame(const DiceBattleGame& gameLogic, PlayerType myP
         m_resultState = ResultState::Lose;
     }
 
+    // 決着直後の1フレームのみ内訳構築とログ出力を行う
     if (!wasAlreadyOver)
     {
         BuildScoreBreakdown(gameLogic);
@@ -232,6 +247,9 @@ void GameJudgeManager::JudgeGame(const DiceBattleGame& gameLogic, PlayerType myP
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 入力更新・デバッグショートカット
+//--------------------------------------------------------------------------------------
 GameJudgeManager::Action GameJudgeManager::Update(const DirectX::Mouse::State& mouseState,
                                                   const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker)
@@ -323,6 +341,9 @@ bool GameJudgeManager::EvaluateOrUpdate(const DiceBattleGame& gameLogic, PlayerT
     return false;
 }
 
+//--------------------------------------------------------------------------------------
+// リザルトダイアログ描画処理
+//--------------------------------------------------------------------------------------
 void GameJudgeManager::DrawQuad2D(float x, float y, float w, float h, const DirectX::SimpleMath::Vector4& color)
 {
     const DirectX::VertexPositionColor v0(DirectX::SimpleMath::Vector3(x, y, 0.0f), color);
@@ -343,7 +364,6 @@ void GameJudgeManager::RenderDialogBoxes(float screenWidth, float screenHeight, 
 
     DrawQuad2D(0.0f, 0.0f, screenWidth, screenHeight, overlayBgColor);
     DrawQuad2D(dialogX, dialogY, JudgeStyleConstants::DIALOG_WIDTH, JudgeStyleConstants::DIALOG_HEIGHT, dialogBgColor);
-
     DrawQuad2D(dialogX + 25.0f, dialogY + 62.0f, JudgeStyleConstants::DIALOG_WIDTH - 50.0f, 125.0f, scorePanelColor);
 
     const float btnW = JudgeStyleConstants::BUTTON_WIDTH;
@@ -399,7 +419,6 @@ void GameJudgeManager::RenderDialogText(Imase::DebugRenderer& debugRenderer, flo
     const float btnY2 = dialogY + JudgeStyleConstants::BUTTON_Y2_OFFSET;
 
     debugRenderer.DrawText({dialogX + textOffsetX, dialogY + JudgeStyleConstants::TEXT_TITLE_Y}, titleColor, resultStr);
-
     debugRenderer.DrawText(
         {dialogX + JudgeStyleConstants::TEXT_FORMULA_X, dialogY + JudgeStyleConstants::TEXT_FORMULA_P1_Y},
         DirectX::Colors::DeepSkyBlue, m_p1FormulaText.c_str());
@@ -409,7 +428,6 @@ void GameJudgeManager::RenderDialogText(Imase::DebugRenderer& debugRenderer, flo
     debugRenderer.DrawText(
         {dialogX + JudgeStyleConstants::TEXT_FORMULA_X, dialogY + JudgeStyleConstants::TEXT_COMPARE_Y},
         DirectX::Colors::Yellow, m_compareText.c_str());
-
     debugRenderer.DrawText(
         {btnX + JudgeStyleConstants::BUTTON_TEXT_X_OFFSET, btnY1 + JudgeStyleConstants::BUTTON_TEXT_Y_OFFSET},
         DirectX::Colors::White, L"RETRY");

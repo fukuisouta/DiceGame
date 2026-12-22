@@ -6,12 +6,15 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "GridField.h"
-#include <WICTextureLoader.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <WICTextureLoader.h>
 
+// ============================================================================
 // 盤面描画スタイル定数定義
+// Zファイティングを防ぐため、床・陣地・ハイライト・アイコンのY高さを段階的にずらす
+// ============================================================================
 namespace GridFieldStyleConstants
 {
     constexpr float FLOOR_Y = -0.01f;         // 床ポリゴンのY座標
@@ -21,16 +24,18 @@ namespace GridFieldStyleConstants
     constexpr float ICON_Y = 0.02f;           // 出目予測アイコンポリゴンのY座標
     constexpr float ICON_PADDING = 0.25f;     // 出目予測アイコンのマス端パディング
 
-    constexpr float LUM_R_WEIGHT = 0.299f; // 輝度計算用赤色ウェイト
-    constexpr float LUM_G_WEIGHT = 0.587f; // 輝度計算用緑色ウェイト
-    constexpr float LUM_B_WEIGHT = 0.114f; // 輝度計算用青色ウェイト
+    constexpr float LUM_R_WEIGHT = 0.299f; // 輝度計算用赤色ウェイト（Rec.601）
+    constexpr float LUM_G_WEIGHT = 0.587f; // 輝度計算用緑色ウェイト（Rec.601）
+    constexpr float LUM_B_WEIGHT = 0.114f; // 輝度計算用青色ウェイト（Rec.601）
     constexpr float LUM_THRESHOLD = 0.5f;  // 輝度明暗判定スレッショルド
 
     constexpr float ICON_ALPHA = 0.65f;   // 出目アイコン表示アルファ値
     constexpr float DEFAULT_ALPHA = 1.0f; // 通常復元用アルファ値
 }
 
-// 盤面描画用シェーダー・プリミティブバッチの初期化
+//--------------------------------------------------------------------------------------
+// 初期化・テクスチャ読み込み
+//--------------------------------------------------------------------------------------
 void GridField::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, int width, int height, float cellSize)
 {
     m_device = device;
@@ -56,30 +61,34 @@ void GridField::LoadFaceTextures(ID3D11Device* device)
         return;
     }
 
-    for (int i = GridFieldConstants::MIN_DICE_FACE; i <= GridFieldConstants::MAX_DICE_FACE; ++i)
+    for (int faceIndex = GridFieldConstants::MIN_DICE_FACE; faceIndex <= GridFieldConstants::MAX_DICE_FACE; ++faceIndex)
     {
-        const std::wstring texPath = L"Resources/Textures/Count" + std::to_wstring(i) + L".png";
-        DirectX::CreateWICTextureFromFile(device, texPath.c_str(), nullptr, m_faceTextures[i].ReleaseAndGetAddressOf());
+        const std::wstring texturePath = L"Resources/Textures/Count" + std::to_wstring(faceIndex) + L".png";
+        DirectX::CreateWICTextureFromFile(device, texturePath.c_str(), nullptr,
+                                          m_faceTextures[faceIndex].ReleaseAndGetAddressOf());
     }
 }
 
-// フレーム更新処理
-void GridField::Update(float dt)
+void GridField::Update(float deltaTime)
 {
-    (void)dt;
+    (void)deltaTime;
 }
 
+//--------------------------------------------------------------------------------------
+// 床面・陣地カラー・グリッド線描画
+//--------------------------------------------------------------------------------------
 void GridField::RenderFloorAndTerritories(float startX, float startZ, float endX, float endZ,
                                           const std::vector<std::vector<TileColor>>& tileColors)
 {
     const float floorY = GridFieldStyleConstants::FLOOR_Y;
-    const DirectX::VertexPositionColor f0(DirectX::SimpleMath::Vector3(startX, floorY, startZ), m_floorColor);
-    const DirectX::VertexPositionColor f1(DirectX::SimpleMath::Vector3(endX, floorY, startZ), m_floorColor);
-    const DirectX::VertexPositionColor f2(DirectX::SimpleMath::Vector3(startX, floorY, endZ), m_floorColor);
-    const DirectX::VertexPositionColor f3(DirectX::SimpleMath::Vector3(endX, floorY, endZ), m_floorColor);
+    const DirectX::VertexPositionColor floorTopLeft(DirectX::SimpleMath::Vector3(startX, floorY, startZ), m_floorColor);
+    const DirectX::VertexPositionColor floorTopRight(DirectX::SimpleMath::Vector3(endX, floorY, startZ), m_floorColor);
+    const DirectX::VertexPositionColor floorBottomLeft(DirectX::SimpleMath::Vector3(startX, floorY, endZ),
+                                                       m_floorColor);
+    const DirectX::VertexPositionColor floorBottomRight(DirectX::SimpleMath::Vector3(endX, floorY, endZ), m_floorColor);
 
-    m_primitiveBatch->DrawTriangle(f0, f2, f1);
-    m_primitiveBatch->DrawTriangle(f1, f2, f3);
+    m_primitiveBatch->DrawTriangle(floorTopLeft, floorBottomLeft, floorTopRight);
+    m_primitiveBatch->DrawTriangle(floorTopRight, floorBottomLeft, floorBottomRight);
 
     if (tileColors.empty())
     {
@@ -91,12 +100,12 @@ void GridField::RenderFloorAndTerritories(float startX, float startZ, float endX
     const float territoryY = GridFieldStyleConstants::TERRITORY_Y;
 
     const int maxRows = (std::min)(m_height, static_cast<int>(tileColors.size()));
-    for (int y = 0; y < maxRows; ++y)
+    for (int row = 0; row < maxRows; ++row)
     {
-        const int maxCols = (std::min)(m_width, static_cast<int>(tileColors[y].size()));
-        for (int x = 0; x < maxCols; ++x)
+        const int maxCols = (std::min)(m_width, static_cast<int>(tileColors[row].size()));
+        for (int col = 0; col < maxCols; ++col)
         {
-            const TileColor ownerColor = tileColors[y][x];
+            const TileColor ownerColor = tileColors[row][col];
             if (ownerColor == TileColor::None)
             {
                 continue;
@@ -105,24 +114,28 @@ void GridField::RenderFloorAndTerritories(float startX, float startZ, float endX
             const DirectX::SimpleMath::Color fillColor =
                 (ownerColor == TileColor::Player1) ? p1TerritoryColor : p2TerritoryColor;
 
-            const float minX = startX + x * m_cellSize;
+            const float minX = startX + col * m_cellSize;
             const float maxX = minX + m_cellSize;
-            const float maxZ = startZ - y * m_cellSize;
+            const float maxZ = startZ - row * m_cellSize;
             const float minZ = maxZ - m_cellSize;
 
-            const DirectX::VertexPositionColor t0(DirectX::SimpleMath::Vector3(minX, territoryY, maxZ), fillColor);
-            const DirectX::VertexPositionColor t1(DirectX::SimpleMath::Vector3(maxX, territoryY, maxZ), fillColor);
-            const DirectX::VertexPositionColor t2(DirectX::SimpleMath::Vector3(maxX, territoryY, minZ), fillColor);
-            const DirectX::VertexPositionColor t3(DirectX::SimpleMath::Vector3(minX, territoryY, minZ), fillColor);
+            const DirectX::VertexPositionColor topLeft(DirectX::SimpleMath::Vector3(minX, territoryY, maxZ), fillColor);
+            const DirectX::VertexPositionColor topRight(DirectX::SimpleMath::Vector3(maxX, territoryY, maxZ),
+                                                        fillColor);
+            const DirectX::VertexPositionColor bottomRight(DirectX::SimpleMath::Vector3(maxX, territoryY, minZ),
+                                                           fillColor);
+            const DirectX::VertexPositionColor bottomLeft(DirectX::SimpleMath::Vector3(minX, territoryY, minZ),
+                                                          fillColor);
 
-            m_primitiveBatch->DrawTriangle(t0, t3, t1);
-            m_primitiveBatch->DrawTriangle(t1, t3, t2);
+            m_primitiveBatch->DrawTriangle(topLeft, bottomLeft, topRight);
+            m_primitiveBatch->DrawTriangle(topRight, bottomLeft, bottomRight);
         }
     }
 }
 
 void GridField::RenderGridLines(float startX, float startZ, float endX, float endZ)
 {
+    // 床色の明度に応じて格子線を暗色/明色へ自動切り替えし、視認性を確保する
     const float luminance = m_floorColor.R() * GridFieldStyleConstants::LUM_R_WEIGHT +
                             m_floorColor.G() * GridFieldStyleConstants::LUM_G_WEIGHT +
                             m_floorColor.B() * GridFieldStyleConstants::LUM_B_WEIGHT;
@@ -131,23 +144,26 @@ void GridField::RenderGridLines(float startX, float startZ, float endX, float en
                                                      ? DirectX::SimpleMath::Color(0.2f, 0.2f, 0.2f, 1.0f)
                                                      : DirectX::SimpleMath::Color(0.8f, 0.8f, 0.8f, 1.0f);
 
-    for (int x = 0; x <= m_width; ++x)
+    for (int col = 0; col <= m_width; ++col)
     {
-        const float currentX = startX + x * m_cellSize;
-        const DirectX::VertexPositionColor v1(DirectX::SimpleMath::Vector3(currentX, 0.0f, startZ), gridColor);
-        const DirectX::VertexPositionColor v2(DirectX::SimpleMath::Vector3(currentX, 0.0f, endZ), gridColor);
-        m_primitiveBatch->DrawLine(v1, v2);
+        const float currentX = startX + col * m_cellSize;
+        const DirectX::VertexPositionColor lineStart(DirectX::SimpleMath::Vector3(currentX, 0.0f, startZ), gridColor);
+        const DirectX::VertexPositionColor lineEnd(DirectX::SimpleMath::Vector3(currentX, 0.0f, endZ), gridColor);
+        m_primitiveBatch->DrawLine(lineStart, lineEnd);
     }
 
-    for (int y = 0; y <= m_height; ++y)
+    for (int row = 0; row <= m_height; ++row)
     {
-        const float currentZ = startZ - y * m_cellSize;
-        const DirectX::VertexPositionColor v1(DirectX::SimpleMath::Vector3(startX, 0.0f, currentZ), gridColor);
-        const DirectX::VertexPositionColor v2(DirectX::SimpleMath::Vector3(endX, 0.0f, currentZ), gridColor);
-        m_primitiveBatch->DrawLine(v1, v2);
+        const float currentZ = startZ - row * m_cellSize;
+        const DirectX::VertexPositionColor lineStart(DirectX::SimpleMath::Vector3(startX, 0.0f, currentZ), gridColor);
+        const DirectX::VertexPositionColor lineEnd(DirectX::SimpleMath::Vector3(endX, 0.0f, currentZ), gridColor);
+        m_primitiveBatch->DrawLine(lineStart, lineEnd);
     }
 }
 
+//--------------------------------------------------------------------------------------
+// マス単位ハイライト描画
+//--------------------------------------------------------------------------------------
 void GridField::DrawCellFill(int gridX, int gridY, float startX, float startZ,
                              const DirectX::SimpleMath::Color& fillColor, const DirectX::SimpleMath::Color& borderColor)
 {
@@ -162,26 +178,26 @@ void GridField::DrawCellFill(int gridX, int gridY, float startX, float startZ,
     const float minZ = maxZ - m_cellSize;
     const float highlightY = GridFieldStyleConstants::HIGHLIGHT_Y;
 
-    const DirectX::VertexPositionColor c0(DirectX::SimpleMath::Vector3(minX, highlightY, maxZ), fillColor);
-    const DirectX::VertexPositionColor c1(DirectX::SimpleMath::Vector3(maxX, highlightY, maxZ), fillColor);
-    const DirectX::VertexPositionColor c2(DirectX::SimpleMath::Vector3(maxX, highlightY, minZ), fillColor);
-    const DirectX::VertexPositionColor c3(DirectX::SimpleMath::Vector3(minX, highlightY, minZ), fillColor);
+    const DirectX::VertexPositionColor topLeft(DirectX::SimpleMath::Vector3(minX, highlightY, maxZ), fillColor);
+    const DirectX::VertexPositionColor topRight(DirectX::SimpleMath::Vector3(maxX, highlightY, maxZ), fillColor);
+    const DirectX::VertexPositionColor bottomRight(DirectX::SimpleMath::Vector3(maxX, highlightY, minZ), fillColor);
+    const DirectX::VertexPositionColor bottomLeft(DirectX::SimpleMath::Vector3(minX, highlightY, minZ), fillColor);
 
-    m_primitiveBatch->DrawTriangle(c0, c3, c1);
-    m_primitiveBatch->DrawTriangle(c1, c3, c2);
+    m_primitiveBatch->DrawTriangle(topLeft, bottomLeft, topRight);
+    m_primitiveBatch->DrawTriangle(topRight, bottomLeft, bottomRight);
 
     if (borderColor.A() > 0.0f)
     {
         const float borderY = highlightY + GridFieldStyleConstants::BORDER_Y_OFFSET;
-        const DirectX::VertexPositionColor b0(DirectX::SimpleMath::Vector3(minX, borderY, maxZ), borderColor);
-        const DirectX::VertexPositionColor b1(DirectX::SimpleMath::Vector3(maxX, borderY, maxZ), borderColor);
-        const DirectX::VertexPositionColor b2(DirectX::SimpleMath::Vector3(maxX, borderY, minZ), borderColor);
-        const DirectX::VertexPositionColor b3(DirectX::SimpleMath::Vector3(minX, borderY, minZ), borderColor);
+        const DirectX::VertexPositionColor bTopLeft(DirectX::SimpleMath::Vector3(minX, borderY, maxZ), borderColor);
+        const DirectX::VertexPositionColor bTopRight(DirectX::SimpleMath::Vector3(maxX, borderY, maxZ), borderColor);
+        const DirectX::VertexPositionColor bBottomRight(DirectX::SimpleMath::Vector3(maxX, borderY, minZ), borderColor);
+        const DirectX::VertexPositionColor bBottomLeft(DirectX::SimpleMath::Vector3(minX, borderY, minZ), borderColor);
 
-        m_primitiveBatch->DrawLine(b0, b1);
-        m_primitiveBatch->DrawLine(b1, b2);
-        m_primitiveBatch->DrawLine(b2, b3);
-        m_primitiveBatch->DrawLine(b3, b0);
+        m_primitiveBatch->DrawLine(bTopLeft, bTopRight);
+        m_primitiveBatch->DrawLine(bTopRight, bBottomRight);
+        m_primitiveBatch->DrawLine(bBottomRight, bBottomLeft);
+        m_primitiveBatch->DrawLine(bBottomLeft, bTopLeft);
     }
 }
 
@@ -194,11 +210,11 @@ void GridField::RenderHighlights(float startX, float startZ, int cursorX, int cu
         const DirectX::SimpleMath::Color zoneFill(0.0f, 0.8f, 0.4f, 0.20f);
         const DirectX::SimpleMath::Color zoneBorder(0.0f, 0.9f, 0.5f, 0.60f);
 
-        for (int y = kingAllowedMinY; y <= kingAllowedMaxY; ++y)
+        for (int row = kingAllowedMinY; row <= kingAllowedMaxY; ++row)
         {
-            for (int x = 0; x < m_width; ++x)
+            for (int col = 0; col < m_width; ++col)
             {
-                DrawCellFill(x, y, startX, startZ, zoneFill, zoneBorder);
+                DrawCellFill(col, row, startX, startZ, zoneFill, zoneBorder);
             }
         }
     }
@@ -215,10 +231,10 @@ void GridField::RenderHighlights(float startX, float startZ, int cursorX, int cu
     {
         const DirectX::SimpleMath::Color reviveFill(0.8f, 0.2f, 1.0f, 0.45f);
         const DirectX::SimpleMath::Color reviveBorder(1.0f, 0.4f, 1.0f, 0.95f);
-        for (int x = 0; x < m_width; ++x)
+        for (int col = 0; col < m_width; ++col)
         {
-            DrawCellFill(x, GridFieldConstants::REVIVE_ROW_1, startX, startZ, reviveFill, reviveBorder);
-            DrawCellFill(x, GridFieldConstants::REVIVE_ROW_2, startX, startZ, reviveFill, reviveBorder);
+            DrawCellFill(col, GridFieldConstants::REVIVE_ROW_1, startX, startZ, reviveFill, reviveBorder);
+            DrawCellFill(col, GridFieldConstants::REVIVE_ROW_2, startX, startZ, reviveFill, reviveBorder);
         }
     }
     else
@@ -231,12 +247,15 @@ void GridField::RenderHighlights(float startX, float startZ, int cursorX, int cu
         }
         if (cursorX != INVALID && cursorY != INVALID)
         {
-            DrawCellFill(cursorX, cursorY, startX, startZ, DirectX::SimpleMath::Color(0.0f, 0.8f, 1.0f, 0.35f),
+            DrawCellFill(cursorX, cursorY, startX, startZ, DirectX::SimpleMath::Color(0.0f, 0.8f, 0.0f, 0.35f),
                          DirectX::SimpleMath::Color(0.3f, 0.9f, 1.0f, 1.0f));
         }
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 移動先マスの出目予測アイコン描画
+//--------------------------------------------------------------------------------------
 void GridField::RenderExpectedFaceIcons(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                                         const DirectX::SimpleMath::Matrix& view,
                                         const DirectX::SimpleMath::Matrix& proj, float startX, float startZ,
@@ -262,7 +281,7 @@ void GridField::RenderExpectedFaceIcons(ID3D11DeviceContext* context, const Dire
     context->IASetInputLayout(texInputLayout.Get());
 
     const float padding = GridFieldStyleConstants::ICON_PADDING;
-    const float texY = GridFieldStyleConstants::ICON_Y;
+    const float iconY = GridFieldStyleConstants::ICON_Y;
 
     for (const auto& tile : movableTiles)
     {
@@ -286,17 +305,17 @@ void GridField::RenderExpectedFaceIcons(ID3D11DeviceContext* context, const Dire
 
         m_texPrimitiveBatch->Begin();
 
-        const DirectX::VertexPositionTexture t0(DirectX::SimpleMath::Vector3(minX, texY, maxZ),
-                                                DirectX::SimpleMath::Vector2(0.0f, 0.0f));
-        const DirectX::VertexPositionTexture t1(DirectX::SimpleMath::Vector3(maxX, texY, maxZ),
-                                                DirectX::SimpleMath::Vector2(1.0f, 0.0f));
-        const DirectX::VertexPositionTexture t2(DirectX::SimpleMath::Vector3(minX, texY, minZ),
-                                                DirectX::SimpleMath::Vector2(0.0f, 1.0f));
-        const DirectX::VertexPositionTexture t3(DirectX::SimpleMath::Vector3(maxX, texY, minZ),
-                                                DirectX::SimpleMath::Vector2(1.0f, 1.0f));
+        const DirectX::VertexPositionTexture topLeft(DirectX::SimpleMath::Vector3(minX, iconY, maxZ),
+                                                     DirectX::SimpleMath::Vector2(0.0f, 0.0f));
+        const DirectX::VertexPositionTexture topRight(DirectX::SimpleMath::Vector3(maxX, iconY, maxZ),
+                                                      DirectX::SimpleMath::Vector2(1.0f, 0.0f));
+        const DirectX::VertexPositionTexture bottomLeft(DirectX::SimpleMath::Vector3(minX, iconY, minZ),
+                                                        DirectX::SimpleMath::Vector2(0.0f, 1.0f));
+        const DirectX::VertexPositionTexture bottomRight(DirectX::SimpleMath::Vector3(maxX, iconY, minZ),
+                                                         DirectX::SimpleMath::Vector2(1.0f, 1.0f));
 
-        m_texPrimitiveBatch->DrawTriangle(t0, t1, t2);
-        m_texPrimitiveBatch->DrawTriangle(t2, t1, t3);
+        m_texPrimitiveBatch->DrawTriangle(topLeft, topRight, bottomLeft);
+        m_texPrimitiveBatch->DrawTriangle(bottomLeft, topRight, bottomRight);
 
         m_texPrimitiveBatch->End();
     }
@@ -305,7 +324,9 @@ void GridField::RenderExpectedFaceIcons(ID3D11DeviceContext* context, const Dire
     context->OMSetDepthStencilState(states.DepthDefault(), 0);
 }
 
+//--------------------------------------------------------------------------------------
 // 盤面全体のレンダリング処理
+//--------------------------------------------------------------------------------------
 void GridField::Render(ID3D11DeviceContext* context, const DirectX::CommonStates& states,
                        const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj, int cursorX,
                        int cursorY, int selectedX, int selectedY, bool isReviveMode,
@@ -349,19 +370,21 @@ void GridField::Render(ID3D11DeviceContext* context, const DirectX::CommonStates
     RenderExpectedFaceIcons(context, states, view, proj, startX, startZ, movableTiles);
 }
 
-// レイと盤面平面(Y=0)の交点から格子座標を算出する
-bool GridField::RayToGrid(const DirectX::SimpleMath::Vector3& rayOrigin, const DirectX::SimpleMath::Vector3& rayDir,
-                          int& outGridX, int& outGridY) const
+//--------------------------------------------------------------------------------------
+// レイと盤面平面(Y=0)の交点から格子座標を算出
+//--------------------------------------------------------------------------------------
+bool GridField::RayToGrid(const DirectX::SimpleMath::Vector3& rayOrigin,
+                          const DirectX::SimpleMath::Vector3& rayDirection, int& outGridX, int& outGridY) const
 {
-    if (std::abs(rayDir.y) <= GridFieldConstants::RAY_EPSILON || m_cellSize <= 0.0f)
+    if (std::abs(rayDirection.y) <= GridFieldConstants::RAY_EPSILON || m_cellSize <= 0.0f)
     {
         outGridX = GridFieldConstants::INVALID_GRID_COORD;
         outGridY = GridFieldConstants::INVALID_GRID_COORD;
         return false;
     }
 
-    const float t = -rayOrigin.y / rayDir.y;
-    const DirectX::SimpleMath::Vector3 hitPoint = rayOrigin + rayDir * t;
+    const float hitDistance = -rayOrigin.y / rayDirection.y;
+    const DirectX::SimpleMath::Vector3 hitPoint = rayOrigin + rayDirection * hitDistance;
 
     const float startX = -(m_width * m_cellSize * GridFieldConstants::HALF_SCALE);
     const float startZ = (m_height * m_cellSize * GridFieldConstants::HALF_SCALE);

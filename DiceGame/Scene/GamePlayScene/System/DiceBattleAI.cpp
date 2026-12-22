@@ -5,10 +5,10 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "DiceBattleAI.h"
-#include "DiceBattleGame.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include "DiceBattleGame.h"
 
 namespace
 {
@@ -128,12 +128,12 @@ namespace
 
         int ScoreTileMoveOrdering(bool, TileColor, TileColor) const override
         {
-            return 0; // 色塗り評価を完全に排除し、王への包囲と戦闘のみを優先
+            return 0;
         }
 
         int EvaluateTerritoryAndScore(const DiceBattleAI::SimBoard&, float) const override
         {
-            return 0; // 陣地塗りスコアは一切考慮しない
+            return 0;
         }
     };
 
@@ -293,7 +293,6 @@ namespace
 // =============================================================================
 // 3Dサイコロ6面姿勢計算
 // =============================================================================
-
 DiceBattleAI::DiceOrientation DiceBattleAI::DiceOrientation::FromTopFace(int topFace)
 {
     switch (std::clamp(topFace, MIN_DICE_FACE, MAX_DICE_FACE))
@@ -352,7 +351,6 @@ DiceBattleAI::DiceOrientation DiceBattleAI::DiceOrientation::Rolled(int dx, int 
 // =============================================================================
 // 共通盤面集計ヘルパー
 // =============================================================================
-
 int DiceBattleAI::CountSimTiles(const SimBoard& board, PlayerType player)
 {
     if (!board.isAdvanceMode)
@@ -393,7 +391,6 @@ int DiceBattleAI::ComputeSimTotalScore(const SimBoard& board, PlayerType player)
 // =============================================================================
 // DiceBattleAI 本体実装
 // =============================================================================
-
 DiceBattleAI::DiceBattleAI()
 {
     RegisterRuleStrategy(GameRuleMode::Original, std::make_unique<OriginalRuleStrategy>());
@@ -468,7 +465,9 @@ uint64_t DiceBattleAI::ComputeBoardHash(const SimBoard& board) const
     {
         const auto& p = board.pieces[i];
         if (!p.isActive)
+        {
             continue;
+        }
         const int o = PlayerIndex(p.owner);
         const int t = (p.type == PieceType::King) ? 1 : 0;
         const int f = std::clamp(p.face, 0, 7);
@@ -480,7 +479,9 @@ uint64_t DiceBattleAI::ComputeBoardHash(const SimBoard& board) const
 bool DiceBattleAI::IsSearchTimedOut()
 {
     if (m_searchAborted)
+    {
         return true;
+    }
     if ((++m_searchNodes & 63) == 0)
     {
         if (std::chrono::steady_clock::now() >= m_searchDeadline)
@@ -508,7 +509,6 @@ void DiceBattleAI::SetRuleMode(GameRuleMode mode)
     {
         m_ruleMode = mode;
         std::fill(m_tt.begin(), m_tt.end(), TTEntry{});
-        // モード切替時に、対象モード（Original / Advance）専用の学習記録と重みキャッシュへ切り替える
         m_mlp.LoadFastOrTrainFromDirectory(GetModeExperienceDir(m_ruleMode), 10, 0.015f);
     }
 }
@@ -743,7 +743,6 @@ void DiceBattleAI::RecordAndTrainFullMatch(const std::vector<MatchActionRecord>&
         samples.push_back(std::move(sample));
     }
 
-    // 現在のルールモード（Original / Advance）専用フォルダへ経験記録を保存して学習
     const std::string modeDir = GetModeExperienceDir(m_ruleMode);
     m_mlp.SaveMatchCSV(modeDir, outcomeTag, samples);
     m_mlp.TrainWithExperienceReplay(samples, 8);
@@ -1057,7 +1056,6 @@ ActionFeatures DiceBattleAI::ExtractActionFeatures(const SimBoard& board, const 
     }
     else
     {
-        // オリジナルモードは色塗りなしのため、非戦闘移動はすべて陣形展開・移動
         f.paintGain = 0.0f;
         f.eventSummary = "REPOSITION";
     }
@@ -1085,17 +1083,27 @@ int DiceBattleAI::ScoreMoveForOrdering(const SimBoard& board, const MoveOption& 
     {
         const auto& p = board.pieces[i];
         if (!p.isActive)
+        {
             continue;
+        }
         if (p.owner == player && p.gridX == move.fromX && p.gridY == move.fromY)
+        {
             mover = &p;
+        }
         else if (p.owner == enemy && p.gridX == move.toX && p.gridY == move.toY)
+        {
             defender = &p;
+        }
         if (p.owner == enemy && p.type == PieceType::King)
+        {
             enemyKing = &p;
+        }
     }
 
     if (!mover)
+    {
         return -100000;
+    }
 
     const int futureFace = (mover->type == PieceType::Pawn)
                                ? mover->orientation.Rolled(move.toX - move.fromX, move.toY - move.fromY).top
@@ -1117,7 +1125,6 @@ int DiceBattleAI::ScoreMoveForOrdering(const SimBoard& board, const MoveOption& 
     }
     else
     {
-        // Original では 0、Advance では色塗り加点を付与
         orderScore += GetActiveRuleStrategy().ScoreTileMoveOrdering(
             (mover->type == PieceType::King), board.tiles[move.toY][move.toX], PlayerToTileColor(enemy));
     }
@@ -1172,17 +1179,14 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
         return board.isDraw ? 0 : ((board.winner == PlayerType::Player2) ? SCORE_WIN : SCORE_LOSE);
     }
 
-    // 1. 277次元MLPによる30ターン先の終局勝率予測（各モード専用重みで推論）
     const auto spatialP2 = EncodeBoardSpatialState(board, PlayerType::Player2);
     const float mlpWinProbP2 = m_mlp.Forward(spatialP2);
     const int mlpScore = static_cast<int>((mlpWinProbP2 - 0.5f) * 32000.0f);
 
-    // 2. 30ターン全体の時間軸フェーズ（0.0 = 開幕 -> 1.0 = 終局間際）
     const float matchProgress = std::clamp(
         1.0f - (static_cast<float>(board.remainingTurns) / static_cast<float>(DiceBattleConstants::MAX_TURNS)), 0.0f,
         1.0f);
 
-    // Original では 0、Advance では陣地塗り＋キル総合スコア差を評価
     const int territoryAndScore = GetActiveRuleStrategy().EvaluateTerritoryAndScore(board, matchProgress);
 
     const SimPiece* kings[2] = {nullptr, nullptr};
@@ -1191,15 +1195,20 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
     {
         const auto& p = board.pieces[i];
         if (!p.isActive)
+        {
             continue;
+        }
         const int idx = PlayerIndex(p.owner);
         if (p.type == PieceType::King)
+        {
             kings[idx] = &p;
+        }
         else
+        {
             pawnCount[idx]++;
+        }
     }
 
-    // 3. 戦力差（相手の歩兵を削るほど王が裸になり、ターン上限時の歩兵数判定も有利になる）
     const int pawnDiffWeight = board.isAdvanceMode ? 3800 : 4800;
     int tacticalScore = (pawnCount[1] - pawnCount[0]) * pawnDiffWeight;
     if (pawnCount[0] == 1)
@@ -1211,20 +1220,23 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
         tacticalScore -= 7000;
     }
 
-    // 4. 王殺し・2体ペア包囲網・王手連打の超重点評価
     auto evaluateKingHunt = [&](PlayerType attackerSide) -> int
     {
         const int atkIdx = PlayerIndex(attackerSide);
         const int defIdx = 1 - atkIdx;
         const SimPiece* defKing = kings[defIdx];
         if (!defKing)
+        {
             return 0;
+        }
 
         int huntScore = 0;
 
         int inactiveCount = 0;
         for (int i = 0; i < board.pieceCount; ++i)
+        {
             inactiveCount += (!board.pieces[i].isActive) ? 1 : 0;
+        }
         const int allowedRows = (std::min)(BOARD_H, BASE_KING_ALLOWED_ROWS + inactiveCount);
         const int minY = (defKing->owner == PlayerType::Player1) ? (std::max)(0, BOARD_H - allowedRows) : 0;
         const int maxY =
@@ -1236,7 +1248,9 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
             const int nx = defKing->gridX + DIR_X[d];
             const int ny = defKing->gridY + DIR_Y[d];
             if (nx < 0 || nx >= BOARD_W || ny < minY || ny > maxY)
+            {
                 continue;
+            }
             bool blockedByAlly = false;
             for (int p = 0; p < board.pieceCount; ++p)
             {
@@ -1248,7 +1262,9 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
                 }
             }
             if (!blockedByAlly)
+            {
                 escapeSquares++;
+            }
         }
         huntScore += (4 - escapeSquares) * 950;
 
@@ -1260,7 +1276,9 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
         {
             const auto& p = board.pieces[i];
             if (!p.isActive || p.owner != attackerSide || p.type != PieceType::Pawn)
+            {
                 continue;
+            }
 
             const int dist = std::abs(p.gridX - defKing->gridX) + std::abs(p.gridY - defKing->gridY);
             const bool alignedOne =
@@ -1315,13 +1333,14 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
     tacticalScore += evaluateKingHunt(PlayerType::Player2);
     tacticalScore -= evaluateKingHunt(PlayerType::Player1);
 
-    // 5. 自玉の防御＆返り討ち判定
     auto evaluateKingTacticalStatus = [&](PlayerType side) -> int
     {
         const int myIdx = PlayerIndex(side);
         const SimPiece* myKing = kings[myIdx];
         if (!myKing)
+        {
             return 0;
+        }
 
         int netSafety = 0;
         const PlayerType enemySide = GetOpponent(side);
@@ -1330,7 +1349,9 @@ int DiceBattleAI::EvaluateBoard(const SimBoard& board) const
         {
             const auto& p = board.pieces[i];
             if (!p.isActive || p.owner != enemySide || p.type != PieceType::Pawn)
+            {
                 continue;
+            }
 
             const int dist = std::abs(p.gridX - myKing->gridX) + std::abs(p.gridY - myKing->gridY);
             const bool alignedOne = CanAlignOneToTarget(p.orientation, p.gridX, p.gridY, myKing->gridX, myKing->gridY);
@@ -1408,14 +1429,22 @@ std::vector<DiceBattleAI::MoveOption> DiceBattleAI::GenerateTacticalMoves(const 
         {
             const auto& p = board.pieces[i];
             if (!p.isActive)
+            {
                 continue;
+            }
             if (p.owner == player && p.gridX == m.fromX && p.gridY == m.fromY)
+            {
                 mover = &p;
+            }
             else if (p.owner == enemy && p.gridX == m.toX && p.gridY == m.toY)
+            {
                 defender = &p;
+            }
         }
         if (!mover)
+        {
             continue;
+        }
 
         const int futureFace = (mover->type == PieceType::Pawn)
                                    ? mover->orientation.Rolled(m.toX - m.fromX, m.toY - m.fromY).top
@@ -1594,13 +1623,17 @@ int DiceBattleAI::QuiescenceSearch(const SimBoard& board, int qDepth, int alpha,
     if (isMaximizing)
     {
         if (standPat >= beta)
+        {
             return beta;
+        }
         alpha = (std::max)(alpha, standPat);
     }
     else
     {
         if (standPat <= alpha)
+        {
             return alpha;
+        }
         beta = (std::min)(beta, standPat);
     }
 
@@ -1644,7 +1677,9 @@ int DiceBattleAI::AlphaBeta(const SimBoard& board, int depth, int alpha, int bet
     if (board.isGameOver)
     {
         if (board.isDraw)
+        {
             return 0;
+        }
         return (board.winner == PlayerType::Player2) ? (SCORE_WIN - ply * 800) : (SCORE_LOSE + ply * 800);
     }
 
@@ -1670,14 +1705,22 @@ int DiceBattleAI::AlphaBeta(const SimBoard& board, int depth, int alpha, int bet
         if (ttEntry.depth >= depth)
         {
             if (ttEntry.flag == TTFlag::Exact)
+            {
                 return ttEntry.score;
+            }
             if (ttEntry.flag == TTFlag::LowerBound)
+            {
                 alpha = (std::max)(alpha, ttEntry.score);
+            }
             else if (ttEntry.flag == TTFlag::UpperBound)
+            {
                 beta = (std::min)(beta, ttEntry.score);
+            }
 
             if (alpha >= beta)
+            {
                 return ttEntry.score;
+            }
         }
     }
 
@@ -1737,11 +1780,17 @@ int DiceBattleAI::AlphaBeta(const SimBoard& board, int depth, int alpha, int bet
         newEntry.score = bestEval;
         newEntry.bestMovePacked = bestMovePacked;
         if (bestEval <= alphaOrig)
+        {
             newEntry.flag = TTFlag::UpperBound;
+        }
         else if (bestEval >= betaOrig)
+        {
             newEntry.flag = TTFlag::LowerBound;
+        }
         else
+        {
             newEntry.flag = TTFlag::Exact;
+        }
         m_tt[boardHash & TT_MASK] = newEntry;
     }
 

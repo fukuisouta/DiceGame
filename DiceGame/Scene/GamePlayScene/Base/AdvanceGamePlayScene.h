@@ -8,7 +8,10 @@
 #include "../Base/GamePlaySceneBase.h"
 #include "AdvanceModeCoordinator.h"
 
+// ============================================================================
 // アドバンスモード用ゲームプレイシーンクラス
+// 共通のゲーム進行は GamePlaySceneBase に委譲し、モード固有処理のみ Coordinator へ中継する
+// ============================================================================
 class AdvanceGamePlayScene : public GamePlaySceneBase
 {
 public:
@@ -16,20 +19,21 @@ public:
     ~AdvanceGamePlayScene() override = default;
 
 protected:
-    // アドバンスモード固有の開始時初期化を行う関数
+    /// @brief アドバンスモード固有の開始時初期化（陣地塗りルール有効化・ロール判定）を行う
     void OnModeEnter(GameContext& gameContext) override;
 
-    // アドバンスモード固有のフレーム更新を行う関数
-    void OnModeUpdate(float dt, GameContext& gameContext) override;
+    /// @brief アドバンスモード固有の毎フレーム更新（オンラインターン同期）を行う
+    /// @param deltaTime 前フレームからの経過時間（秒）
+    void OnModeUpdate(float deltaTime, GameContext& gameContext) override;
 
-    // アドバンスモード固有の2D HUD描画を行う関数
+    /// @brief アドバンスモード固有の2D HUD（相手思考中表示など）を描画する
     void OnModeRender2D(ID3D11DeviceContext* context, float screenWidth, float screenHeight,
                         GameContext& gameContext) override;
 
-    // モード固有の盤面ターゲット選択中かどうかを返す関数
+    /// @brief モード固有の盤面ターゲット選択中かどうかを返す
     bool IsModeSelectingTarget() const override;
 
-    // モード固有のグリッドクリックを処理する関数
+    /// @brief モード固有のグリッドクリック入力を処理する
     void OnModeGridClicked(int gridX, int gridY, GameContext& gameContext) override;
 
 private:

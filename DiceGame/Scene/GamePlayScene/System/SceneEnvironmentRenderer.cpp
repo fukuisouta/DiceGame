@@ -5,11 +5,14 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "SceneEnvironmentRenderer.h"
-#include "GameContext.h"
-#include "GamePlayUIController.h"
 #include <algorithm>
 #include <cctype>
+#include "GameContext.h"
+#include "GamePlayUIController.h"
 
+// ============================================================================
+// 背景読み込み定数定義
+// ============================================================================
 namespace
 {
     constexpr const wchar_t* MODEL_DIR = L"Resources/Models";     // モデル格納ディレクトリ
@@ -20,7 +23,6 @@ namespace
     constexpr float PRIMITIVE_CUBE_SIZE = 1.0f;                   // プリミティブキューブの一辺サイズ
 }
 
-// タグ文字列を小文字へ正規化し、カメラ配置マーカー（"camera"）であるかを判定する
 bool SceneEnvironmentRenderer::IsCameraTag(const std::string& tag)
 {
     std::string lower = tag;
@@ -29,7 +31,6 @@ bool SceneEnvironmentRenderer::IsCameraTag(const std::string& tag)
     return (lower == TAG_CAMERA_LOWER);
 }
 
-// 1件の配置エントリからプリミティブまたはCMOモデルを生成し、カメラタグ時はUIボタン座標を同期する
 void SceneEnvironmentRenderer::CreatePlacedObject(ID3D11Device* device, ID3D11DeviceContext* context,
                                                   DirectX::EffectFactory& fx, const SceneObjectEntry& objData,
                                                   GamePlayUIController& uiController, float orthoWidth,
@@ -66,26 +67,28 @@ void SceneEnvironmentRenderer::CreatePlacedObject(ID3D11Device* device, ID3D11De
     }
     catch (...)
     {
+        // モデルファイル欠損や読み込み失敗時はスキップして残りの背景構築を継続する
     }
 }
 
-// スケール → X/Y/Zオイラー回転 → 平行移動の順でワールド変換行列を合成する
 DirectX::SimpleMath::Matrix SceneEnvironmentRenderer::CalcObjectWorldMatrix(const PlacedObject& obj)
 {
     using namespace DirectX::SimpleMath;
+    // スケール → X/Y/Zオイラー回転 → 平行移動の順で合成する
     return Matrix::CreateScale(obj.scale) * Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
            Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
            Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
            Matrix::CreateTranslation(obj.position);
 }
 
-// 指定JSONファイルから背景シーン配置を読み込み、プレイヤータグ以外の全3Dオブジェクトを構築する
 void SceneEnvironmentRenderer::LoadFromJson(GameContext& gameContext, const std::string& filePath,
                                             GamePlayUIController& uiController)
 {
     SceneData loadedData;
     if (!SceneSerializer::LoadFromJson(filePath, loadedData))
+    {
         return;
+    }
 
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
@@ -109,7 +112,6 @@ void SceneEnvironmentRenderer::LoadFromJson(GameContext& gameContext, const std:
     }
 }
 
-// 構築済みの全背景モデルおよびプリミティブを3D空間に描画する
 void SceneEnvironmentRenderer::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                       const DirectX::SimpleMath::Matrix& view,
                                       const DirectX::SimpleMath::Matrix& proj) const
@@ -118,8 +120,12 @@ void SceneEnvironmentRenderer::Render(ID3D11DeviceContext* context, DirectX::Com
     {
         const auto world = CalcObjectWorldMatrix(obj);
         if (obj.model)
+        {
             obj.model->Draw(context, states, world, view, proj);
+        }
         else if (obj.primitive)
+        {
             obj.primitive->Draw(world, view, proj, DirectX::Colors::White);
+        }
     }
 }

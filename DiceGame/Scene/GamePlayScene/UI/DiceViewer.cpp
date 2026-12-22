@@ -57,7 +57,6 @@ void DiceViewer::UpdateWheelZoom(int scrollWheelValue)
     m_lastScrollWheel = scrollWheelValue;
 }
 
-// マウスドラッグ操作による回転およびホイールズーム処理
 void DiceViewer::Update(const DirectX::Mouse::State& mouseState, float dt)
 {
     (void)dt;
@@ -70,13 +69,11 @@ void DiceViewer::Update(const DirectX::Mouse::State& mouseState, float dt)
     UpdateWheelZoom(mouseState.scrollWheelValue);
 }
 
-// ワールド行列の生成
 DirectX::SimpleMath::Matrix DiceViewer::GetWorldMatrix() const
 {
     return DirectX::SimpleMath::Matrix::CreateFromQuaternion(m_rotation);
 }
 
-// ビュー行列の生成
 DirectX::SimpleMath::Matrix DiceViewer::GetViewMatrix() const
 {
     const DirectX::SimpleMath::Vector3 eye(0.0f, 0.0f, -m_cameraDistance);
@@ -84,7 +81,6 @@ DirectX::SimpleMath::Matrix DiceViewer::GetViewMatrix() const
     return DirectX::SimpleMath::Matrix::CreateLookAt(eye, target, DirectX::SimpleMath::Vector3::Up);
 }
 
-// プロジェクション行列の生成
 DirectX::SimpleMath::Matrix DiceViewer::GetProjectionMatrix() const
 {
     return DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(

@@ -5,62 +5,64 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "GameLogManager.h"
-#include "ImaseLib/DebugRenderer.h"
-#include <WICTextureLoader.h>
 #include <algorithm>
+#include <WICTextureLoader.h>
+#include "ImaseLib/DebugRenderer.h"
 
+// ============================================================================
 // チャット形式ログ描画スタイル定数定義
+// ============================================================================
 namespace ChatLogStyle
 {
-    constexpr const wchar_t* BUTTON_TEXTURE_PATH = L"Resources/Textures/LOG.png";
+    constexpr const wchar_t* BUTTON_TEXTURE_PATH = L"Resources/Textures/LOG.png"; // 開閉ボタンテクスチャパス
 
-    constexpr size_t MAX_CHARS_PER_LINE = 28; // 吹き出し内1行あたりの最大文字数
-    constexpr float NORMAL_SCALE = 1.0f;      // 通常時ボタン倍率
-    constexpr float HOVER_SCALE = 1.05f;      // ボタンホバー時の拡大倍率
-    constexpr float HALF_SCALE = 0.5f;        // 中心位置算出係数
-    constexpr float SCROLL_SPEED = 48.0f;     // ホイール1ノッチあたりのスクロール量
-    constexpr wchar_t ASCII_MAX_CODE = 0x007F;
+    constexpr size_t MAX_CHARS_PER_LINE = 28;  // 吹き出し内1行あたりの最大文字数
+    constexpr float NORMAL_SCALE = 1.0f;       // 通常時ボタン倍率
+    constexpr float HOVER_SCALE = 1.05f;       // ボタンホバー時の拡大倍率
+    constexpr float HALF_SCALE = 0.5f;         // 中心位置算出係数
+    constexpr float SCROLL_SPEED = 48.0f;      // ホイール1ノッチあたりのスクロール量（px）
+    constexpr wchar_t ASCII_MAX_CODE = 0x007F; // 半角ASCII文字の上限コード
 
     // パネル・領域サイズ
-    constexpr float PANEL_MARGIN_X = 40.0f;      // 画面左右の余白
-    constexpr float PANEL_MARGIN_TOP = 90.0f;    // 上部余白（LOGボタンを避ける高さ）
-    constexpr float PANEL_MARGIN_BOTTOM = 30.0f; // 下部余白
-    constexpr float PANEL_MIN_WIDTH = 300.0f;    // パネル最小幅
-    constexpr float PANEL_MIN_HEIGHT = 200.0f;   // パネル最小高さ
-    constexpr float PANEL_BORDER_THICKNESS = 2.0f;
-    constexpr float HEADER_HEIGHT = 44.0f;      // ヘッダーバー高さ
-    constexpr float STATUS_BAR_HEIGHT = 36.0f;  // 手数・陣地状況ステータスバー高さ
-    constexpr float CONTENT_PADDING_Y = 12.0f;  // コンテンツ上下余白
-    constexpr float CONTENT_MIN_HEIGHT = 50.0f; // コンテンツ最小高さ
-    constexpr float STATUS_DIVIDER_H = 1.0f;    // ステータスバー下線太さ
+    constexpr float PANEL_MARGIN_X = 40.0f;        // 画面左右の余白（px）
+    constexpr float PANEL_MARGIN_TOP = 90.0f;      // 上部余白（LOGボタンを避ける高さ）
+    constexpr float PANEL_MARGIN_BOTTOM = 30.0f;   // 下部余白（px）
+    constexpr float PANEL_MIN_WIDTH = 300.0f;      // パネル最小幅（px）
+    constexpr float PANEL_MIN_HEIGHT = 200.0f;     // パネル最小高さ（px）
+    constexpr float PANEL_BORDER_THICKNESS = 2.0f; // パネル外枠の太さ（px）
+    constexpr float HEADER_HEIGHT = 44.0f;         // ヘッダーバー高さ（px）
+    constexpr float STATUS_BAR_HEIGHT = 36.0f;     // 手数・陣地状況ステータスバー高さ（px）
+    constexpr float CONTENT_PADDING_Y = 12.0f;     // コンテンツ上下余白（px）
+    constexpr float CONTENT_MIN_HEIGHT = 50.0f;    // コンテンツ最小高さ（px）
+    constexpr float STATUS_DIVIDER_H = 1.0f;       // ステータスバー下線太さ（px）
 
     // 吹き出し・テキストレイアウト
-    constexpr float CHAT_SIDE_PADDING = 36.0f;       // パネル内側の左右余白
-    constexpr float BUBBLE_PAD_X = 20.0f;            // 吹き出し内の左右パディング
-    constexpr float BUBBLE_PAD_Y = 12.0f;            // 吹き出し内の上下パディング
-    constexpr float BUBBLE_TEXT_MARGIN = 16.0f;      // 吹き出し幅の余裕マージン
-    constexpr float LINE_HEIGHT = 26.0f;             // 1行あたりのテキスト高さ
-    constexpr float FULLWIDTH_CHAR_W = 22.5f;        // 全角1文字あたりの描画幅
-    constexpr float HALFWIDTH_CHAR_W = 12.5f;        // 半角1文字あたりの描画幅
-    constexpr float BUBBLE_MIN_WIDTH = 160.0f;       // 吹き出し最小幅
+    constexpr float CHAT_SIDE_PADDING = 36.0f;       // パネル内側の左右余白（px）
+    constexpr float BUBBLE_PAD_X = 20.0f;            // 吹き出し内の左右パディング（px）
+    constexpr float BUBBLE_PAD_Y = 12.0f;            // 吹き出し内の上下パディング（px）
+    constexpr float BUBBLE_TEXT_MARGIN = 16.0f;      // 吹き出し幅の余裕マージン（px）
+    constexpr float LINE_HEIGHT = 26.0f;             // 1行あたりのテキスト高さ（px）
+    constexpr float FULLWIDTH_CHAR_W = 22.5f;        // 全角1文字あたりの推定描画幅（px）
+    constexpr float HALFWIDTH_CHAR_W = 12.5f;        // 半角1文字あたりの推定描画幅（px）
+    constexpr float BUBBLE_MIN_WIDTH = 160.0f;       // 吹き出し最小幅（px）
     constexpr float BUBBLE_MAX_WIDTH_RATIO = 0.68f;  // パネル幅に対する吹き出し最大幅割合
-    constexpr float ENTRY_GAP_Y = 20.0f;             // 吹き出し同士の縦間隔
-    constexpr float SPEAKER_LABEL_H = 24.0f;         // 「YOU / OPPONENT」ラベル高さ
-    constexpr float SPEAKER_LABEL_OFFSET_Y = -2.0f;  // ラベルY微調整
-    constexpr float SELF_LABEL_RIGHT_OFFSET = 52.0f; // 「YOU」ラベルの右端オフセット
+    constexpr float ENTRY_GAP_Y = 20.0f;             // 吹き出し同士の縦間隔（px）
+    constexpr float SPEAKER_LABEL_H = 24.0f;         // 「YOU / OPPONENT」ラベル高さ（px）
+    constexpr float SPEAKER_LABEL_OFFSET_Y = -2.0f;  // ラベルY微調整（px）
+    constexpr float SELF_LABEL_RIGHT_OFFSET = 52.0f; // 「YOU」ラベルの右端オフセット（px）
 
     // 吹き出し枠線・しっぽ形状
-    constexpr float BUBBLE_BORDER_PLAYER = 2.0f;
-    constexpr float BUBBLE_BORDER_SYSTEM = 1.5f;
-    constexpr float TAIL_SIZE = 12.0f;
-    constexpr float TAIL_OFFSET_Y = 14.0f;
-    constexpr float TAIL_HEIGHT = 14.0f;
+    constexpr float BUBBLE_BORDER_PLAYER = 2.0f; // プレイヤー吹き出しの枠線太さ（px）
+    constexpr float BUBBLE_BORDER_SYSTEM = 1.5f; // システム通知枠線の太さ（px）
+    constexpr float TAIL_SIZE = 12.0f;           // 吹き出ししっぽの突出幅（px）
+    constexpr float TAIL_OFFSET_Y = 14.0f;       // 吹き出し上端からのしっぽ開始Y（px）
+    constexpr float TAIL_HEIGHT = 14.0f;         // しっぽ底辺の高さ（px）
 
     // テキスト配置オフセット
-    constexpr float HEADER_TEXT_OFFSET_X = 20.0f;
-    constexpr float HEADER_TEXT_OFFSET_Y = 10.0f;
-    constexpr float STATUS_TEXT_OFFSET_X = 20.0f;
-    constexpr float STATUS_TEXT_OFFSET_Y = 6.0f;
+    constexpr float HEADER_TEXT_OFFSET_X = 20.0f; // ヘッダーテキストX余白（px）
+    constexpr float HEADER_TEXT_OFFSET_Y = 10.0f; // ヘッダーテキストY余白（px）
+    constexpr float STATUS_TEXT_OFFSET_X = 20.0f; // ステータステキストX余白（px）
+    constexpr float STATUS_TEXT_OFFSET_Y = 6.0f;  // ステータステキストY余白（px）
 
     // カラー定義
     const DirectX::SimpleMath::Vector4 COL_SCREEN_DIM(0.0f, 0.0f, 0.0f, 0.45f);
@@ -86,9 +88,12 @@ namespace ChatLogStyle
     const DirectX::SimpleMath::Vector4 COL_STATUS_TEXT(0.65f, 0.92f, 1.00f, 1.00f);
 }
 
+// ============================================================================
+// 描画・計測ヘルパー
+// ============================================================================
 namespace
 {
-    // テキスト各行の最大推定ピクセル幅を計算するヘルパー（全角/半角区別）
+    // テキスト各行の最大推定ピクセル幅を計算する（全角・半角を区別）
     float MeasureTextPixelWidth(const std::wstring& text)
     {
         float maxW = 0.0f;
@@ -112,7 +117,7 @@ namespace
         return (std::max)(maxW, curW);
     }
 
-    // 2D矩形描画ヘルパー
+    // 単色2D矩形を描画する
     void DrawSolidRect(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batch, float x, float y, float w, float h,
                        const DirectX::SimpleMath::Vector4& col)
     {
@@ -124,7 +129,7 @@ namespace
         batch->DrawTriangle(v2, v1, v3);
     }
 
-    // 二重枠付き吹き出し描画ヘルパー
+    // 二重枠付き吹き出しボックスを描画する
     void DrawBubbleBox(DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batch, float x, float y, float w, float h,
                        float borderThickness, const DirectX::SimpleMath::Vector4& borderCol,
                        const DirectX::SimpleMath::Vector4& fillCol)
@@ -273,6 +278,7 @@ void GameLogManager::RenderButton(ID3D11DeviceContext* context,
     const float bWidth = baseW * scale;
     const float bHeight = baseH * scale;
 
+    // 中心基準で拡大縮小するため、増分の半分だけ左上座標を補正する
     const float btnX = static_cast<float>(m_logButtonRect.left) - (bWidth - baseW) * ChatLogStyle::HALF_SCALE;
     const float btnY = static_cast<float>(m_logButtonRect.top) - (bHeight - baseH) * ChatLogStyle::HALF_SCALE;
 
@@ -362,6 +368,7 @@ std::vector<GameLogManager::LayoutItem> GameLogManager::BuildLayout(const PanelB
     m_maxScrollY = (std::max)(0.0f, totalContentH - bounds.contentHeight);
     m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
 
+    // 履歴が表示領域に収まる間は上詰め、あふれたら最新ログを下端基準で表示する
     outBaseOffsetY = (totalContentH <= bounds.contentHeight) ? bounds.contentTop
                                                              : (bounds.contentBottom - totalContentH + m_scrollY);
 

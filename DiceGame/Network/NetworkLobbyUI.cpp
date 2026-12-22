@@ -5,10 +5,13 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "NetworkLobbyUI.h"
+#include <algorithm>
 #include "GameContext.h"
 #include "imgui.h"
-#include <algorithm>
 
+// ============================================================================
+// ロビー画面のImGuiレイアウト・サイズ定数
+// ============================================================================
 namespace LobbyStyleConstants
 {
     constexpr float ROUNDING_ZERO = 0.0f;
@@ -27,7 +30,7 @@ namespace LobbyStyleConstants
     constexpr float PANEL_MAX_HEIGHT = 440.0f;
     constexpr float PANEL_MARGIN = 40.0f;
     constexpr float HALF_CENTER_RATIO = 0.5f;
-    constexpr float FULL_ITEM_WIDTH = -1.0f;
+    constexpr float FULL_ITEM_WIDTH = -1.0f; // ImGui仕様：-1.0で親パネル幅いっぱいまで広げる
 
     constexpr float FONT_SCALE_HEADER = 1.15f;
     constexpr float FONT_SCALE_NORMAL = 1.0f;
@@ -36,11 +39,17 @@ namespace LobbyStyleConstants
     constexpr float BUTTON_ACTION_HEIGHT = 44.0f;
 }
 
+//--------------------------------------------------------------------------------------
+// 初期化処理
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::Initialize()
 {
-    // IPアドレスを画面に露出しないため、ローカルIP取得・表示バッファ初期化は行わない
+    // セキュリティ上IPアドレスを画面へ露出しないため、ローカルIP取得・表示バッファ初期化は行わない
 }
 
+//--------------------------------------------------------------------------------------
+// ロビー専用ImGuiカラー・レイアウトテーマの適用
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::ApplyLobbyStyle() const
 {
     ImGuiStyle& style = ImGui::GetStyle();
@@ -55,11 +64,11 @@ void NetworkLobbyUI::ApplyLobbyStyle() const
     style.ItemSpacing = ImVec2(LobbyStyleConstants::SPACING_ITEM_X, LobbyStyleConstants::SPACING_ITEM_Y);
 
     ImVec4* colors = style.Colors;
-    colors[ImGuiCol_Text] = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.58f, 0.68f, 1.00f);
-    colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.08f, 0.14f, 0.85f);
-    colors[ImGuiCol_ChildBg] = ImVec4(0.08f, 0.13f, 0.22f, 0.75f);
-    colors[ImGuiCol_Border] = ImVec4(0.25f, 0.55f, 0.85f, 0.60f);
+    colors[ImGuiCol_Text] = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);         // 基本テキスト（オフホワイト）
+    colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.58f, 0.68f, 1.00f); // 補助テキスト（グレーブルー）
+    colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.08f, 0.14f, 0.85f);     // 全画面背景（半透明ダークネイビー）
+    colors[ImGuiCol_ChildBg] = ImVec4(0.08f, 0.13f, 0.22f, 0.75f);      // 中央パネル背景
+    colors[ImGuiCol_Border] = ImVec4(0.25f, 0.55f, 0.85f, 0.60f);       // パネル・入力欄の枠線
 
     colors[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.18f, 0.28f, 0.90f);
     colors[ImGuiCol_FrameBgHovered] = ImVec4(0.18f, 0.28f, 0.42f, 1.00f);
@@ -73,10 +82,14 @@ void NetworkLobbyUI::ApplyLobbyStyle() const
     colors[ImGuiCol_Separator] = ImVec4(0.25f, 0.45f, 0.70f, 0.50f);
 }
 
+//--------------------------------------------------------------------------------------
+// プレイヤー名入力セクション描画
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::RenderPlayerNameSection()
 {
     ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.98f, 1.00f), reinterpret_cast<const char*>(u8"プレイヤー名設定"));
     ImGui::SetNextItemWidth(LobbyStyleConstants::FULL_ITEM_WIDTH);
+
     if (ImGui::InputTextWithHint("##PlayerName", reinterpret_cast<const char*>(u8"名前を入力してください..."),
                                  m_playerNameBuffer, sizeof(m_playerNameBuffer)))
     {
@@ -84,13 +97,16 @@ void NetworkLobbyUI::RenderPlayerNameSection()
     }
 }
 
+//--------------------------------------------------------------------------------------
+// サーバー接続中の状態・切断ボタン描画
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::RenderConnectedSection(GameContext& gameContext)
 {
     ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.40f, 1.00f),
                        reinterpret_cast<const char*>(u8"[ 状態：オンラインサーバーに接続中 ]"));
     ImGui::Spacing();
 
-    uint8_t playerRole = gameContext.networkManager.GetAssignedPlayerType();
+    const uint8_t playerRole = gameContext.networkManager.GetAssignedPlayerType();
     if (playerRole == LobbyUIConstants::PLAYER_ROLE_FIRST)
     {
         ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.00f, 1.00f),
@@ -117,6 +133,9 @@ void NetworkLobbyUI::RenderConnectedSection(GameContext& gameContext)
     }
 }
 
+//--------------------------------------------------------------------------------------
+// サーバー未接続時の接続ボタン・ステータス描画
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::RenderDisconnectedSection(GameContext& gameContext)
 {
     ImGui::TextDisabled(reinterpret_cast<const char*>(
@@ -126,8 +145,9 @@ void NetworkLobbyUI::RenderDisconnectedSection(GameContext& gameContext)
     if (ImGui::Button(reinterpret_cast<const char*>(u8"サーバーに接続して対戦相手を探す"),
                       ImVec2(LobbyStyleConstants::FULL_ITEM_WIDTH, LobbyStyleConstants::BUTTON_ACTION_HEIGHT)))
     {
-        if (gameContext.networkManager.ConnectToHost(LobbyUIConstants::DEFAULT_SERVER_IP,
-                                                     LobbyUIConstants::DEFAULT_PORT))
+        const bool connected = gameContext.networkManager.ConnectToHost(LobbyUIConstants::DEFAULT_SERVER_IP,
+                                                                        LobbyUIConstants::DEFAULT_PORT);
+        if (connected)
         {
             m_statusMsg = reinterpret_cast<const char*>(u8"サーバーに接続しました！");
         }
@@ -142,6 +162,9 @@ void NetworkLobbyUI::RenderDisconnectedSection(GameContext& gameContext)
     ImGui::TextDisabled(reinterpret_cast<const char*>(u8"状態: %s"), m_statusMsg.c_str());
 }
 
+//--------------------------------------------------------------------------------------
+// ロビー画面全体の描画
+//--------------------------------------------------------------------------------------
 void NetworkLobbyUI::Render(GameContext& gameContext)
 {
     if (!m_isVisible)
@@ -151,23 +174,25 @@ void NetworkLobbyUI::Render(GameContext& gameContext)
 
     ApplyLobbyStyle();
 
-    auto outputSize = gameContext.deviceResources.GetOutputSize();
-    float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
-    float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
+    const RECT outputSize = gameContext.deviceResources.GetOutputSize();
+    const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
+    const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(screenWidth, screenHeight));
 
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    const ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                                         ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-    ImGui::Begin("FullLobbyWindow", nullptr, flags);
+    ImGui::Begin("FullLobbyWindow", nullptr, windowFlags);
 
-    float panelWidth =
+    const float panelWidth =
         (std::min)(LobbyStyleConstants::PANEL_MAX_WIDTH, screenWidth - LobbyStyleConstants::PANEL_MARGIN);
-    float panelHeight =
+    const float panelHeight =
         (std::min)(LobbyStyleConstants::PANEL_MAX_HEIGHT, screenHeight - LobbyStyleConstants::PANEL_MARGIN);
 
+    // 画面中央にメインパネルを配置する
     ImGui::SetCursorPos(ImVec2((screenWidth - panelWidth) * LobbyStyleConstants::HALF_CENTER_RATIO,
                                (screenHeight - panelHeight) * LobbyStyleConstants::HALF_CENTER_RATIO));
 

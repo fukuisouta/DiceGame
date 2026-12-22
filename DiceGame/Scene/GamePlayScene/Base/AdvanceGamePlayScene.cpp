@@ -11,9 +11,9 @@ void AdvanceGamePlayScene::OnModeEnter(GameContext& gameContext)
     m_modeCoordinator.OnEnter(gameContext, *this, GetGameLogic(), GetMovementController(), GetNetworkSyncCoordinator());
 }
 
-void AdvanceGamePlayScene::OnModeUpdate(float dt, GameContext& gameContext)
+void AdvanceGamePlayScene::OnModeUpdate(float deltaTime, GameContext& gameContext)
 {
-    m_modeCoordinator.Update(dt, gameContext, *this, GetGameLogic(), GetMovementController(),
+    m_modeCoordinator.Update(deltaTime, gameContext, *this, GetGameLogic(), GetMovementController(),
                              GetNetworkSyncCoordinator(), GetParticleManager());
 }
 

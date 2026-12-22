@@ -5,12 +5,15 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "OriginalModeCoordinator.h"
-#include "GameContext.h"
 #include "DiceBattleGame.h"
+#include "GameContext.h"
 #include "GameLogManager.h"
-#include "PieceMovementController.h"
 #include "NetworkSyncCoordinator.h"
+#include "PieceMovementController.h"
 
+//--------------------------------------------------------------------------------------
+// ローカルプレイヤーの操作ターン判定
+//--------------------------------------------------------------------------------------
 bool OriginalModeCoordinator::IsMyTurn(const GameContext& gameContext, const DiceBattleGame& gameLogic) const
 {
     if (!gameContext.networkManager.IsConnected())
@@ -24,6 +27,9 @@ bool OriginalModeCoordinator::IsMyTurn(const GameContext& gameContext, const Dic
            (assignedRole == OriginalModeConstants::PLAYER_ROLE_SECOND && currentTurn == PlayerType::Player2);
 }
 
+//--------------------------------------------------------------------------------------
+// 接続ロールに応じた開始ログ出力
+//--------------------------------------------------------------------------------------
 void OriginalModeCoordinator::OnEnter(GameContext& gameContext, GameLogManager& logManager) const
 {
     if (!gameContext.networkManager.IsConnected())
@@ -42,10 +48,14 @@ void OriginalModeCoordinator::OnEnter(GameContext& gameContext, GameLogManager& 
     }
 }
 
+//--------------------------------------------------------------------------------------
+// ターン完了時のワールド同期・ターン終了通知
+//--------------------------------------------------------------------------------------
 void OriginalModeCoordinator::ProcessTurnCompletion(GameContext& gameContext, DiceBattleGame& gameLogic,
                                                     PieceMovementController& movementController,
                                                     const NetworkSyncCoordinator& syncCoordinator) const
 {
+    // ホストが正本となる盤面状態を先送りしてからターン終了を通知する
     if (gameContext.networkManager.GetAssignedPlayerType() == OriginalModeConstants::PLAYER_ROLE_FIRST)
     {
         syncCoordinator.SendHostWorldSync(gameContext, gameLogic);

@@ -7,51 +7,59 @@
 
 #include <d3d11.h>
 #include <directxmath.h>
-#include <wrl/client.h>
 #include <vector>
+#include <wrl/client.h>
 
+// ============================================================================
 // スカイボックス定数定義
+// ============================================================================
 namespace SkyboxConstants
 {
-    constexpr UINT INDEX_COUNT_CUBE = 36; // スカイボックス立方体の総インデックス数 (6面 × 2三角形 × 3頂点)
+    constexpr UINT INDEX_COUNT_CUBE = 36; // スカイボックス立方体の総インデックス数（6面 × 2三角形 × 3頂点）
 }
 
+// ============================================================================
 // 3D空間の遠景・空（スカイボックス）を描画・管理するクラス
+// ============================================================================
 class Skybox
 {
 public:
     Skybox() = default;
     ~Skybox() = default;
 
-    // スカイボックスを初期化する関数
-    // 引数 device: Direct3D11デバイス, cubeMapTexturePath: キューブマップテクスチャファイルパス
-    // 戻り値: 初期化成功時 true
+    /// @brief スカイボックスを初期化する
+    /// @param device Direct3D11デバイス
+    /// @param cubeMapTexturePath キューブマップテクスチャファイルパス
+    /// @return 初期化成功時 true
     bool Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath);
 
-    // スカイボックスを描画する関数
-    // 引数 context: デバイスコンテキスト, viewMatrix: ビュー行列, projectionMatrix: プロジェクション行列,
-    // cameraPosition: カメラ位置座標
+    /// @brief スカイボックスを描画する
+    /// @param context デバイスコンテキスト
+    /// @param viewMatrix ビュー行列
+    /// @param projectionMatrix プロジェクション行列
+    /// @param cameraPosition カメラ位置座標
     void Render(ID3D11DeviceContext* context, const DirectX::XMFLOAT4X4& viewMatrix,
                 const DirectX::XMFLOAT4X4& projectionMatrix, const DirectX::XMFLOAT3& cameraPosition) const;
 
 private:
-    // 頂点バッファ・インデックスバッファ・定数バッファを生成するヘルパー関数
-    // 引数 device: Direct3D11デバイスポインタ
-    // 戻り値: 全バッファ生成成功時 true
+    /// @brief 頂点バッファ・インデックスバッファ・定数バッファを生成する
+    /// @param device Direct3D11デバイスポインタ
+    /// @return 全バッファ生成成功時 true
     bool CreateBuffers(ID3D11Device* device);
 
-    // 頂点シェーダー・ピクセルシェーダー・入力レイアウトを生成するヘルパー関数
-    // 引数 device: Direct3D11デバイスポインタ
-    // 戻り値: シェーダーコンパイルおよび入力レイアウト生成成功時 true
+    /// @brief 頂点シェーダー・ピクセルシェーダー・入力レイアウトを生成する
+    /// @param device Direct3D11デバイスポインタ
+    /// @return シェーダーコンパイルおよび入力レイアウト生成成功時 true
     bool CreateShadersAndLayout(ID3D11Device* device);
 
-    // キューブマップテクスチャおよびサンプラー・深度・ラスタライザーステートを生成するヘルパー関数
-    // 引数 device: Direct3D11デバイスポインタ, cubeMapTexturePath: キューブマップDDSファイルパス
-    // 戻り値: テクスチャおよび各ステート生成成功時 true
+    /// @brief キューブマップテクスチャおよびサンプラー・深度・ラスタライザーステートを生成する
+    /// @param device Direct3D11デバイスポインタ
+    /// @param cubeMapTexturePath キューブマップDDSファイルパス
+    /// @return テクスチャおよび各ステート生成成功時 true
     bool CreateTextureAndStates(ID3D11Device* device, const wchar_t* cubeMapTexturePath);
 
 private:
-    // HLSLに送る定数バッファ構造体 (16バイトアライメント)
+    // HLSLに送る定数バッファ構造体（16バイトアライメント）
     struct ConstantBuffer
     {
         DirectX::XMMATRIX worldViewProjection =

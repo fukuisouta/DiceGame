@@ -6,12 +6,15 @@
 #include "pch.h"
 #pragma execution_character_set("utf-8")
 
-#include "Network/NetworkPackets.h"
 #include "MultiSearchScene.h"
-#include "imgui.h"
-#include <cstring>
 #include <algorithm>
+#include <cstring>
+#include "Network/NetworkPackets.h"
+#include "imgui.h"
 
+// ============================================================================
+// マルチサーチ画面定数・ImGuiスタイル定義
+// ============================================================================
 namespace
 {
     constexpr float ROOM_LIST_REFRESH_INTERVAL = 3.0f; // ルーム一覧の自動更新間隔（秒）
@@ -20,34 +23,35 @@ namespace
     constexpr uint8_t GAME_MODE_ADVANCE = 1;           // アドバンスモード識別値
 
     // ImGuiレイアウト・スタイル定数
-    constexpr float PANEL_MAX_WIDTH = 860.0f;
-    constexpr float PANEL_MAX_HEIGHT = 600.0f;
-    constexpr float PANEL_SCREEN_MARGIN = 60.0f;
-    constexpr float PANEL_PADDING_X = 20.0f;
-    constexpr float PANEL_PADDING_Y = 18.0f;
-    constexpr float LIST_PADDING_X = 14.0f;
-    constexpr float LIST_PADDING_Y = 12.0f;
-    constexpr float ROW_PADDING_X = 16.0f;
-    constexpr float ROW_PADDING_Y = 12.0f;
-    constexpr float ROW_HEIGHT = 84.0f;
-    constexpr float HALF_SCALE = 0.5f;
+    constexpr float PANEL_MAX_WIDTH = 860.0f;    // メインパネル最大幅（px）
+    constexpr float PANEL_MAX_HEIGHT = 600.0f;   // メインパネル最大高さ（px）
+    constexpr float PANEL_SCREEN_MARGIN = 60.0f; // 画面端からの最小余白（px）
+    constexpr float PANEL_PADDING_X = 20.0f;     // メインパネル横パディング（px）
+    constexpr float PANEL_PADDING_Y = 18.0f;     // メインパネル縦パディング（px）
+    constexpr float LIST_PADDING_X = 14.0f;      // リスト領域横パディング（px）
+    constexpr float LIST_PADDING_Y = 12.0f;      // リスト領域縦パディング（px）
+    constexpr float ROW_PADDING_X = 16.0f;       // ルーム行カード横パディング（px）
+    constexpr float ROW_PADDING_Y = 12.0f;       // ルーム行カード縦パディング（px）
+    constexpr float ROW_HEIGHT = 84.0f;          // ルーム行カード高さ（px）
+    constexpr float HALF_SCALE = 0.5f;           // 中央揃え算出係数
 
-    constexpr float TITLE_FONT_SCALE = 1.25f;
-    constexpr float NORMAL_FONT_SCALE = 1.0f;
-    constexpr float BTN_REFRESH_WIDTH = 120.0f;
-    constexpr float BTN_BACK_WIDTH = 125.0f;
-    constexpr float HEADER_BTN_HEIGHT = 34.0f;
-    constexpr float HEADER_BTN_GAP = 10.0f;
+    constexpr float TITLE_FONT_SCALE = 1.25f;   // タイトル文字倍率
+    constexpr float NORMAL_FONT_SCALE = 1.0f;   // 通常文字倍率
+    constexpr float BTN_REFRESH_WIDTH = 120.0f; // 「一覧を更新」ボタン幅（px）
+    constexpr float BTN_BACK_WIDTH = 125.0f;    // 「ロビーへ戻る」ボタン幅（px）
+    constexpr float HEADER_BTN_HEIGHT = 34.0f;  // ヘッダーボタン高さ（px）
+    constexpr float HEADER_BTN_GAP = 10.0f;     // ヘッダーボタン同士の間隔（px）
 
-    constexpr float HOST_NAME_OFFSET_X = 120.0f;
-    constexpr float PRIVACY_TAG_OFFSET_X = 230.0f;
-    constexpr float JOIN_BTN_WIDTH = 160.0f;
-    constexpr float JOIN_BTN_HEIGHT = 44.0f;
+    constexpr float HOST_NAME_OFFSET_X = 120.0f;   // ホスト名テキストX位置（px）
+    constexpr float PRIVACY_TAG_OFFSET_X = 230.0f; // 公開区分タグX位置（px）
+    constexpr float JOIN_BTN_WIDTH = 160.0f;       // 参加ボタン幅（px）
+    constexpr float JOIN_BTN_HEIGHT = 44.0f;       // 参加ボタン高さ（px）
 
-    constexpr float POPUP_INPUT_WIDTH = 180.0f;
-    constexpr float POPUP_BTN_WIDTH = 110.0f;
-    constexpr float POPUP_BTN_HEIGHT = 36.0f;
+    constexpr float POPUP_INPUT_WIDTH = 180.0f; // モーダル内入力欄幅（px）
+    constexpr float POPUP_BTN_WIDTH = 110.0f;   // モーダル内ボタン幅（px）
+    constexpr float POPUP_BTN_HEIGHT = 36.0f;   // モーダル内ボタン高さ（px）
 
+    // カラー定義
     const ImVec4 COL_TITLE_TEXT(0.35f, 0.85f, 1.00f, 1.00f);
     const ImVec4 COL_STATUS_TEXT(1.00f, 0.85f, 0.35f, 1.00f);
     const ImVec4 COL_ROOM_ID_TEXT(0.40f, 0.85f, 1.00f, 1.00f);
@@ -84,7 +88,7 @@ bool MultiSearchScene::ProcessNetworkPackets(Imase::ISceneController<SceneId>& s
 
         const auto* header = reinterpret_cast<const PacketHeader*>(packet.data());
 
-       // ルーム一覧の受信
+        // ルーム一覧の受信
         if (header->type == PacketType::SC_RoomList && packet.size() >= sizeof(MsgRoomList))
         {
             const auto* listPkt = reinterpret_cast<const MsgRoomList*>(packet.data());

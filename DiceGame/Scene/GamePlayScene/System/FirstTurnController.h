@@ -5,14 +5,14 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <d3d11.h>
-#include <SimpleMath.h>
-#include <PrimitiveBatch.h>
-#include <VertexTypes.h>
-#include <Effects.h>
-#include <CommonStates.h>
 #include <cstdint>
 #include <string>
+#include <d3d11.h>
+#include <CommonStates.h>
+#include <Effects.h>
+#include <PrimitiveBatch.h>
+#include <SimpleMath.h>
+#include <VertexTypes.h>
 #include "Dice/Dice.h"
 #include "DiceBattleGame.h"
 
@@ -22,79 +22,83 @@ class TurnManager;
 class GameLogManager;
 class NetworkSyncCoordinator;
 
+// ============================================================================
 // 先攻・後攻決定ダイスロール演出および判定管理クラス
+// ============================================================================
 class FirstTurnController
 {
 public:
     FirstTurnController() = default;
     ~FirstTurnController() = default;
 
-    // 演出用ダイスの初期化（シーン進入時に1回呼び出す）
+    /// @brief 演出用ダイスを初期化する（シーン進入時に1回呼び出す）
     void Initialize(ID3D11Device* device, ID3D11DeviceContext* context);
 
-    // 先攻決定ロール演出の開始
+    /// @brief 先攻決定ロール演出を開始する
     void Start(GameContext& gameContext);
 
-    // 毎フレームの演出・通信待ち・結果表示の更新
+    /// @brief 毎フレームの演出・通信待ち・結果表示を更新する
     void Update(float dt, GameContext& gameContext);
 
-    // 落下演出＋先攻決定シーケンスの一括更新（導入フェーズ中なら true を返す）
+    /// @brief 落下演出＋先攻決定シーケンスを一括更新する
+    /// @return 導入フェーズ中なら true
     bool UpdateIntroSequence(float dt, GameContext& gameContext, PieceDropAnimator& dropAnimator,
                              DiceBattleGame& gameLogic, TurnManager& turnManager, GameLogManager& logManager,
                              NetworkSyncCoordinator& syncCoordinator, bool& hasClickedRollThisTurn);
 
-    // 3D空間上の暗転・スポットライト・演出ダイスの描画
+    /// @brief 3D空間上の暗転・スポットライト・演出ダイスを描画する
     void Render3D(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                   DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch, DirectX::BasicEffect* colorEffect,
                   const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj);
 
-    // 2D案内テキストの描画
+    /// @brief 2D案内テキストを描画する
     void Render2D(GameContext& gameContext, float screenWidth);
 
-    // サーバー/相手からの先攻決定結果受信時の反映
+    /// @brief サーバー/相手からの先攻決定結果受信時の反映を行う
     void OnReceiveResult(int p1Roll, int p2Roll, uint8_t firstPlayer);
 
-    // 先攻決定が完了して通常対戦へ移行可能かどうか
+    /// @brief 先攻決定が完了して通常対戦へ移行可能かを返す
     bool IsDone() const
     {
         return m_phase == Phase::Done;
     }
 
-    // 決定した先攻プレイヤーを取得
+    /// @brief 決定した先攻プレイヤーを返す
     PlayerType GetDecidedFirstPlayer() const;
 
-    // 結果ログ文字列を消費して取得（新規ログがある場合 true）
+    /// @brief 結果ログ文字列を消費して取得する
+    /// @return 新規ログがある場合 true
     bool ConsumePendingLog(std::wstring& outLog);
 
-    // 決定完了直後の1フレームのみ true を返す（ターン開始通知・同期トリガー用）
+    /// @brief 決定完了直後の1フレームのみ true を返す（ターン開始通知・同期トリガー用）
     bool ConsumeJustFinished();
 
 private:
-    // 出目（1〜6）に対応するダイス目標回転クォータニオンを返す関数
+    /// @brief 出目（1〜6）に対応するダイス目標回転クォータニオンを返す
     static DirectX::SimpleMath::Quaternion GetDiceFaceRotation(int face);
 
-    // 進行度に応じた放物線投擲およびバウンド座標を算出する関数
+    /// @brief 進行度に応じた放物線投擲およびバウンド座標を算出する
     static DirectX::SimpleMath::Vector3 CalcThrowPos(const DirectX::SimpleMath::Vector3& start,
                                                      const DirectX::SimpleMath::Vector3& target, float progress);
 
-    // フェーズに応じた暗転・スポットライトのアルファ値を更新する関数
+    /// @brief フェーズに応じた暗転・スポットライトのアルファ値を更新する
     void UpdateSpotlightAlpha(float dt);
 
-    // ダイス投擲・バウンド回転フェーズ（Rolling）を更新する関数
+    /// @brief ダイス投擲・バウンド回転フェーズ（Rolling）を更新する
     void UpdateRollingPhase(float dt, bool isPlayer2);
 
-    // 相手結果・サーバー判定待ちフェーズ（WaitingServer）を更新する関数
+    /// @brief 相手結果・サーバー判定待ちフェーズ（WaitingServer）を更新する
     void UpdateWaitingServerPhase(float dt, GameContext& gameContext, bool isPlayer2);
 
-    // 出目結果・先攻発表フェーズ（ShowingResult）を更新する関数
+    /// @brief 出目結果・先攻発表フェーズ（ShowingResult）を更新する
     void UpdateShowingResultPhase(float dt, GameContext& gameContext);
 
-    // 画面全体を2D正射影ポリゴンで暗転描画する関数
+    /// @brief 画面全体を2D正射影ポリゴンで暗転描画する
     void RenderScreenDim(ID3D11DeviceContext* context,
                          DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
                          DirectX::BasicEffect* colorEffect) const;
 
-    // 先攻を獲得したプレイヤー側ダイスへ3Dピンスポットライトを描画する関数
+    /// @brief 先攻を獲得したプレイヤー側ダイスへ3Dピンスポットライトを描画する
     void RenderWinnerSpotlight(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
                                DirectX::BasicEffect* colorEffect, const DirectX::SimpleMath::Matrix& view,

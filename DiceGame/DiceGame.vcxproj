@@ -255,8 +255,6 @@
     <ClInclude Include="Scene\GamePlayScene\System\NetworkSyncCoordinator.h" />
     <ClInclude Include="Scene\GamePlayScene\System\SceneEnvironmentRenderer.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\CameraButton.h" />
-    <ClInclude Include="Scene\GamePlayScene\UI\Card.h" />
-    <ClInclude Include="Scene\GamePlayScene\UI\CardDeckManager.h" />
     <ClInclude Include="Scene\GamePlayScene\System\DiceBattleAI.h" />
     <ClInclude Include="Scene\GamePlayScene\System\DiceBattleGame.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\DiceViewer.h" />

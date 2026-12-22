@@ -5,14 +5,14 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "EditorSceneRenderer.h"
-#include <WICTextureLoader.h>
-#include <Mouse.h>
 #include <algorithm>
 #include <cctype>
+#include <Mouse.h>
+#include <WICTextureLoader.h>
 
 namespace
 {
-    // 3D空間上のAABB境界をスクリーン座標系の2D矩形（RECT）へ投影変換するヘルパー
+    /// @brief 3D空間上のAABB8頂点をスクリーン座標へ投影し、外接2D矩形（RECT）を算出する
     RECT ProjectAABBToScreen(const DirectX::SimpleMath::Vector3& minBounds,
                              const DirectX::SimpleMath::Vector3& maxBounds, const DirectX::SimpleMath::Matrix& view,
                              const DirectX::SimpleMath::Matrix& proj, float screenWidth, float screenHeight)
@@ -34,15 +34,17 @@ namespace
         float maxY = 0.0f;
         const DirectX::SimpleMath::Matrix viewProj = view * proj;
 
-        for (int i = 0; i < EditorRendererConstants::AABB_CORNER_COUNT; ++i)
+        for (int cornerIndex = 0; cornerIndex < EditorRendererConstants::AABB_CORNER_COUNT; ++cornerIndex)
         {
-            const DirectX::SimpleMath::Vector4 clip = DirectX::SimpleMath::Vector4::Transform(
-                DirectX::SimpleMath::Vector4(corners[i].x, corners[i].y, corners[i].z, 1.0f), viewProj);
-            if (clip.w != 0.0f)
+            const DirectX::SimpleMath::Vector4 clipPos = DirectX::SimpleMath::Vector4::Transform(
+                DirectX::SimpleMath::Vector4(corners[cornerIndex].x, corners[cornerIndex].y, corners[cornerIndex].z,
+                                             1.0f),
+                viewProj);
+            if (clipPos.w != 0.0f)
             {
-                const float screenX = ((clip.x / clip.w) + EditorStyleConstants::NDC_CENTER) *
+                const float screenX = ((clipPos.x / clipPos.w) + EditorStyleConstants::NDC_CENTER) *
                                       EditorStyleConstants::SCREEN_CENTER_RATIO * screenWidth;
-                const float screenY = (EditorStyleConstants::NDC_CENTER - (clip.y / clip.w)) *
+                const float screenY = (EditorStyleConstants::NDC_CENTER - (clipPos.y / clipPos.w)) *
                                       EditorStyleConstants::SCREEN_CENTER_RATIO * screenHeight;
                 minX = (std::min)(minX, screenX);
                 maxX = (std::max)(maxX, screenX);
@@ -53,7 +55,7 @@ namespace
         return RECT{static_cast<LONG>(minX), static_cast<LONG>(minY), static_cast<LONG>(maxX), static_cast<LONG>(maxY)};
     }
 
-    // 文字列を小文字に変換したコピーを返すヘルパー
+    /// @brief 文字列を小文字へ変換したコピーを返す（大文字小文字を区別しないタグ・ファイル名比較用）
     std::string ToLowerCopy(const std::string& source)
     {
         std::string result = source;
@@ -83,63 +85,68 @@ void EditorSceneRenderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* 
 void EditorSceneRenderer::DrawQuad()
 {
     constexpr float HALF = EditorRendererConstants::QUAD_HALF_SIZE;
-    const DirectX::VertexPositionNormalTexture v1(DirectX::XMFLOAT3(-HALF, HALF, 0.0f),
-                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 0.0f));
-    const DirectX::VertexPositionNormalTexture v2(DirectX::XMFLOAT3(HALF, HALF, 0.0f),
-                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 0.0f));
-    const DirectX::VertexPositionNormalTexture v3(DirectX::XMFLOAT3(-HALF, -HALF, 0.0f),
-                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 1.0f));
-    const DirectX::VertexPositionNormalTexture v4(DirectX::XMFLOAT3(HALF, -HALF, 0.0f),
-                                                  DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 1.0f));
+    const DirectX::VertexPositionNormalTexture topLeft(
+        DirectX::XMFLOAT3(-HALF, HALF, 0.0f), DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 0.0f));
+    const DirectX::VertexPositionNormalTexture topRight(
+        DirectX::XMFLOAT3(HALF, HALF, 0.0f), DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 0.0f));
+    const DirectX::VertexPositionNormalTexture bottomLeft(
+        DirectX::XMFLOAT3(-HALF, -HALF, 0.0f), DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(0.0f, 1.0f));
+    const DirectX::VertexPositionNormalTexture bottomRight(
+        DirectX::XMFLOAT3(HALF, -HALF, 0.0f), DirectX::XMFLOAT3(0.0f, 0.0f, -1.0f), DirectX::XMFLOAT2(1.0f, 1.0f));
 
     m_primitiveBatch->Begin();
-    m_primitiveBatch->DrawTriangle(v1, v2, v3);
-    m_primitiveBatch->DrawTriangle(v2, v4, v3);
+    m_primitiveBatch->DrawTriangle(topLeft, topRight, bottomLeft);
+    m_primitiveBatch->DrawTriangle(topRight, bottomRight, bottomLeft);
     m_primitiveBatch->End();
 }
 
 Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> EditorSceneRenderer::GetOrLoadTexture(ID3D11Device* device,
-                                                                                       const std::string& texName)
+                                                                                       const std::string& textureName)
 {
-    const auto it = m_textureCache.find(texName);
-    if (it != m_textureCache.end())
+    const auto cacheEntry = m_textureCache.find(textureName);
+    if (cacheEntry != m_textureCache.end())
     {
-        return it->second;
+        return cacheEntry->second;
     }
 
-    const std::wstring wideName(texName.begin(), texName.end());
+    const std::wstring wideName(textureName.begin(), textureName.end());
     const std::wstring primaryPath = EditorRendererConstants::TEX_DIR_PRIMARY + wideName;
 
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv = nullptr;
-    HRESULT hr = DirectX::CreateWICTextureFromFile(device, primaryPath.c_str(), nullptr, srv.GetAddressOf());
-    if (FAILED(hr))
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView = nullptr;
+    HRESULT result =
+        DirectX::CreateWICTextureFromFile(device, primaryPath.c_str(), nullptr, shaderResourceView.GetAddressOf());
+    if (FAILED(result))
     {
+        // Texturesフォルダにない場合はModelsフォルダ側もフォールバック検索する
         const std::wstring secondaryPath = EditorRendererConstants::TEX_DIR_SECONDARY + wideName;
-        hr = DirectX::CreateWICTextureFromFile(device, secondaryPath.c_str(), nullptr, srv.GetAddressOf());
+        result = DirectX::CreateWICTextureFromFile(device, secondaryPath.c_str(), nullptr,
+                                                   shaderResourceView.GetAddressOf());
     }
 
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(result))
     {
-        m_textureCache[texName] = srv;
-        return srv;
+        m_textureCache[textureName] = shaderResourceView;
+        return shaderResourceView;
     }
     return nullptr;
 }
 
 void EditorSceneRenderer::UpdateButtonScreenRects(const EditorState& state, float viewWidth, float viewHeight)
 {
-    for (const auto& obj : state.placedObjects)
+    for (const auto& placedObject : state.placedObjects)
     {
-        const std::string nameLower = ToLowerCopy(obj.cmoFileName);
-        const DirectX::SimpleMath::Vector3 minBounds = obj.position - (obj.scale * EditorConstants::AABB_HALF_SCALE);
-        const DirectX::SimpleMath::Vector3 maxBounds = obj.position + (obj.scale * EditorConstants::AABB_HALF_SCALE);
+        const std::string lowerFileName = ToLowerCopy(placedObject.cmoFileName);
+        const DirectX::SimpleMath::Vector3 minBounds =
+            placedObject.position - (placedObject.scale * EditorConstants::AABB_HALF_SCALE);
+        const DirectX::SimpleMath::Vector3 maxBounds =
+            placedObject.position + (placedObject.scale * EditorConstants::AABB_HALF_SCALE);
 
-        if (obj.tag == "StartButton" || nameLower.find("start") != std::string::npos)
+        if (placedObject.tag == "StartButton" || lowerFileName.find("start") != std::string::npos)
         {
             m_startBtnRect =
                 ProjectAABBToScreen(minBounds, maxBounds, state.activeView, state.activeProj, viewWidth, viewHeight);
         }
-        else if (obj.tag == "ExitButton" || nameLower.find("exit") != std::string::npos)
+        else if (placedObject.tag == "ExitButton" || lowerFileName.find("exit") != std::string::npos)
         {
             m_exitBtnRect =
                 ProjectAABBToScreen(minBounds, maxBounds, state.activeView, state.activeProj, viewWidth, viewHeight);
@@ -186,40 +193,42 @@ void EditorSceneRenderer::Render3DModels(ID3D11DeviceContext* context, const Dir
     context->OMSetBlendState(states.Opaque(), nullptr, 0xFFFFFFFF);
     context->OMSetDepthStencilState(states.DepthDefault(), 0);
 
-    for (const auto& obj : state.placedObjects)
+    for (const auto& placedObject : state.placedObjects)
     {
-        if (!obj.model)
+        if (!placedObject.model)
         {
             continue;
         }
 
-        const std::string tagLower = ToLowerCopy(obj.tag);
-        const std::string nameLower = ToLowerCopy(obj.cmoFileName);
+        const std::string lowerTag = ToLowerCopy(placedObject.tag);
+        const std::string lowerFileName = ToLowerCopy(placedObject.cmoFileName);
 
-        const bool isSky = (tagLower.find("sky") != std::string::npos || nameLower.find("sky") != std::string::npos);
-        const DirectX::SimpleMath::Vector3 pos = isSky ? camera.GetPosition() : obj.position;
+        // 天球モデルは常にカメラ位置へ追従させ、内側が見えるようカリングを無効化する
+        const bool isSky =
+            (lowerTag.find("sky") != std::string::npos || lowerFileName.find("sky") != std::string::npos);
+        const DirectX::SimpleMath::Vector3 renderPosition = isSky ? camera.GetPosition() : placedObject.position;
 
         context->RSSetState(isSky ? states.CullNone() : states.CullCounterClockwise());
 
         const DirectX::SimpleMath::Matrix localWorld =
-            DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
-            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
-            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
-            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
-            DirectX::SimpleMath::Matrix::CreateTranslation(pos);
+            DirectX::SimpleMath::Matrix::CreateScale(placedObject.scale) *
+            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(placedObject.rotation.x)) *
+            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(placedObject.rotation.y)) *
+            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(placedObject.rotation.z)) *
+            DirectX::SimpleMath::Matrix::CreateTranslation(renderPosition);
         const DirectX::SimpleMath::Matrix finalWorld = localWorld * rootWorld;
 
-        for (auto& mesh : obj.model->meshes)
+        for (auto& mesh : placedObject.model->meshes)
         {
             for (auto& part : mesh->meshParts)
             {
-                if (auto effect = std::dynamic_pointer_cast<DirectX::IEffectLights>(part->effect))
+                if (auto lightingEffect = std::dynamic_pointer_cast<DirectX::IEffectLights>(part->effect))
                 {
-                    effect->EnableDefaultLighting();
+                    lightingEffect->EnableDefaultLighting();
                 }
             }
         }
-        obj.model->Draw(context, states, finalWorld, view, proj);
+        placedObject.model->Draw(context, states, finalWorld, view, proj);
     }
 }
 
@@ -233,37 +242,38 @@ void EditorSceneRenderer::Render2DSprites(ID3D11Device* device, ID3D11DeviceCont
     context->RSSetState(states.CullNone());
     context->OMSetDepthStencilState(states.DepthRead(), 0);
 
-    for (size_t i = 0; i < state.placedObjects.size(); ++i)
+    for (size_t index = 0; index < state.placedObjects.size(); ++index)
     {
-        const PlacedObject& obj = state.placedObjects[i];
-        if (obj.model)
+        const PlacedObject& placedObject = state.placedObjects[index];
+        if (placedObject.model)
         {
             continue;
         }
 
         const DirectX::SimpleMath::Matrix localWorld =
-            DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
-            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
-            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
-            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
-            DirectX::SimpleMath::Matrix::CreateTranslation(obj.position);
+            DirectX::SimpleMath::Matrix::CreateScale(placedObject.scale) *
+            DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(placedObject.rotation.x)) *
+            DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(placedObject.rotation.y)) *
+            DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(placedObject.rotation.z)) *
+            DirectX::SimpleMath::Matrix::CreateTranslation(placedObject.position);
         const DirectX::SimpleMath::Matrix finalWorld = localWorld * rootWorld;
 
-        if (auto tex = GetOrLoadTexture(device, obj.cmoFileName))
+        if (auto texture = GetOrLoadTexture(device, placedObject.cmoFileName))
         {
-            m_effect->SetTexture(tex.Get());
+            m_effect->SetTexture(texture.Get());
             m_effect->SetWorld(finalWorld);
             m_effect->SetView(orthoView);
             m_effect->SetProjection(orthoProj);
 
-            if (state.isPlaying && ((obj.tag == "StartButton" && state.isStartHovered) ||
-                                    (obj.tag == "ExitButton" && state.isExitHovered)))
+            if (state.isPlaying && ((placedObject.tag == "StartButton" && state.isStartHovered) ||
+                                    (placedObject.tag == "ExitButton" && state.isExitHovered)))
             {
                 constexpr float BOOST = EditorRendererConstants::HOVER_DIFFUSE_BOOST;
                 m_effect->SetDiffuseColor(DirectX::SimpleMath::Vector4(BOOST, BOOST, BOOST, 1.0f));
             }
-            else if (!state.isPlaying && static_cast<int>(i) == state.selectedIndex)
+            else if (!state.isPlaying && static_cast<int>(index) == state.selectedIndex)
             {
+                // 編集モードで選択中の2Dオブジェクトを黄色味で強調表示する
                 m_effect->SetDiffuseColor(DirectX::SimpleMath::Vector4(1.2f, 0.9f, 0.4f, 1.0f));
             }
             else
@@ -286,8 +296,8 @@ void EditorSceneRenderer::RenderViewport(GameContext& gameContext, EditorState& 
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
     const float aspectRatio = viewWidth / viewHeight;
 
-    const D3D11_VIEWPORT vp = {0.0f, workPosY, viewWidth, viewHeight, 0.0f, 1.0f};
-    context->RSSetViewports(1, &vp);
+    const D3D11_VIEWPORT viewportRect = {0.0f, workPosY, viewWidth, viewHeight, 0.0f, 1.0f};
+    context->RSSetViewports(1, &viewportRect);
 
     const DirectX::SimpleMath::Matrix rootWorld =
         DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(state.sceneRootRotation.x)) *
@@ -308,6 +318,7 @@ void EditorSceneRenderer::RenderViewport(GameContext& gameContext, EditorState& 
 
     Render3DModels(context, gameContext.commonStates, state, camera, rootWorld, perspectiveView, perspectiveProj);
 
+    // 2Dスプライトが3Dモデルの奥に隠れないよう、深度バッファのみクリアして手前に重ね描画する
     context->ClearDepthStencilView(gameContext.deviceResources.GetDepthStencilView(), D3D11_CLEAR_DEPTH, 1.0f, 0);
 
     const DirectX::SimpleMath::Matrix orthoView = DirectX::SimpleMath::Matrix::CreateLookAt(

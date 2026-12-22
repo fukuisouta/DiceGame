@@ -12,6 +12,9 @@
 #include <set>
 #include <utility>
 
+// ============================================================================
+// 内部定数・回転シミュレーションヘルパー関数
+// ============================================================================
 namespace
 {
     constexpr int MAX_STEPS_PER_TURN = 3; // 1ターン最大3マス厳守
@@ -23,8 +26,6 @@ namespace
     constexpr float INTRO_RUSH_END = 4.65f;           // カメラ突進・ホワイトアウト完了時刻
 
     // 任意回転を90度単位にスナップ補正（DiceBattleGame と完全一致）
-    // 引数 q: 補正対象のクォータニオン
-    // 戻り値: 90度単位に丸められたクォータニオン
     DirectX::SimpleMath::Quaternion SnapTo90Degrees(const DirectX::SimpleMath::Quaternion& q)
     {
         const DirectX::SimpleMath::Vector3 angles = q.ToEuler();
@@ -35,9 +36,7 @@ namespace
         return DirectX::SimpleMath::Quaternion::CreateFromYawPitchRoll(ry, rx, rz);
     }
 
-    // DiceBattleGame::StartPieceRollAnimation と完全に同じ回転仕様
-    // 引数 rot: 移動前の回転姿勢, dx: グリッドX方向移動量 (-1, 0, 1), dy: グリッドY方向移動量 (-1, 0, 1)
-    // 戻り値: 1マス転がり移動後の90度スナップ済み回転姿勢
+    // DiceBattleGame::StartPieceRollAnimation と完全に同じ回転仕様で1歩転がりをシミュレートする
     DirectX::SimpleMath::Quaternion SimulateGameRollRotation(const DirectX::SimpleMath::Quaternion& rot, int dx, int dy)
     {
         DirectX::SimpleMath::Quaternion deltaRot = DirectX::SimpleMath::Quaternion::Identity;
@@ -64,9 +63,7 @@ namespace
         return SnapTo90Degrees(rot * deltaRot);
     }
 
-    // 指定した上面出目（1〜6）になる自然な90度回転クォータニオンを取得するヘルパー
-    // 引数 desiredTopFace: 目標とする上面の出目 (1〜6), yawSteps: Y軸90度単位の向きステップ数
-    // 戻り値: 条件を満たす90度スナップ済み初期回転姿勢
+    // 指定した上面出目（1〜6）になる自然な90度回転クォータニオンを取得する
     DirectX::SimpleMath::Quaternion FindRotationForTopFace(int desiredTopFace, int yawSteps = 0)
     {
         const DirectX::SimpleMath::Quaternion baseFaces[6] = {
@@ -97,9 +94,6 @@ namespace
     }
 
     // 経路を辿ったあとの最終上面出目が targetEndFace になる初期回転を逆算して探す
-    // 引数 steps: 辿る移動ベクトル (dx, dy) の列, targetEndFace: 到達時に上面にしたい出目,
-    //      preferredStartFace: 優先する開始時上面出目（0指定時は任意）
-    // 戻り値: 条件を満たす開始時クォータニオン
     DirectX::SimpleMath::Quaternion FindInitialRotationForEndFace(const std::vector<std::pair<int, int>>& steps,
                                                                   int targetEndFace, int preferredStartFace = 0)
     {
@@ -143,7 +137,6 @@ namespace
     }
 }
 
-// 事前計算した自然なバラバラ初期面を全駒に確定ロックする
 void TrailerIntroScene::LockAllPiecesToInitialOrientation()
 {
     for (int x = 0; x < DiceBattleGame::BOARD_WIDTH; ++x)
@@ -165,8 +158,6 @@ void TrailerIntroScene::LockAllPiecesToInitialOrientation()
     }
 }
 
-// すべての戦闘で「攻撃側の青 > 防御側の赤」になることをシミュレーションで逆算保証し、
-// 青無敗のまま逆王手ピンチを経てエース駒が「1」で王(4,0)を倒す棋譜を構築する
 void TrailerIntroScene::BuildDynamicScriptedMatch()
 {
     m_scriptedTurns.clear();
@@ -179,26 +170,26 @@ void TrailerIntroScene::BuildDynamicScriptedMatch()
         }
     }
 
-    // 1. 全駒の経路から、衝突瞬間の出目が「青(5または6) > 赤(1または2)」になる初期回転を逆算設定！
+    // 1. 全駒の経路から、衝突瞬間の出目が「青(5または6) > 赤(1または2)」になる初期回転を逆算設定
     // ・青エース (2,7): 初期出目 5
     const DirectX::SimpleMath::Quaternion aceStartRot = FindRotationForTopFace(5, 1);
     m_plannedInitialRots[2][7] = aceStartRot;
     m_plannedInitialRots[4][7] = DirectX::SimpleMath::Quaternion::Identity; // 1P王
     m_plannedInitialRots[8][7] = FindRotationForTopFace(2, 1);
 
-    // ・青右翼 (6,7): (6,7)->(6,6)->(6,5)->(5,5)->(6,5)->(6,4)->(6,3) の6歩後に上面「6」になる初期回転を逆算！
+    // ・青右翼 (6,7): (6,7)->(6,6)->(6,5)->(5,5)->(6,5)->(6,4)->(6,3) の6歩後に上面「6」になる初期回転を逆算
     m_plannedInitialRots[6][7] =
         FindInitialRotationForEndFace({{0, -1}, {0, -1}, {-1, 0}, {1, 0}, {0, -1}, {0, -1}}, 6);
 
-    // ・赤右前衛 (6,0): (6,0)->(6,1)->(6,2)->(6,3) の3歩後に上面「1」になる初期回転を逆算！
-    //   → 結果: 衝突時に必ず 青(6) vs 赤(1) になり 100% 青が撃破！
+    // ・赤右前衛 (6,0): (6,0)->(6,1)->(6,2)->(6,3) の3歩後に上面「1」になる初期回転を逆算
+    //   → 結果: 衝突時に必ず 青(6) vs 赤(1) になり 100% 青が撃破
     m_plannedInitialRots[6][0] = FindInitialRotationForEndFace({{0, 1}, {0, 1}, {0, 1}}, 1);
 
-    // ・青左翼 (0,7): (0,7)->(0,6)->(0,5)->(0,4)->(0,3) の4歩後に上面「5」になる初期回転を逆算！
+    // ・青左翼 (0,7): (0,7)->(0,6)->(0,5)->(0,4)->(0,3) の4歩後に上面「5」になる初期回転を逆算
     m_plannedInitialRots[0][7] = FindInitialRotationForEndFace({{0, -1}, {0, -1}, {0, -1}, {0, -1}}, 5);
 
-    // ・赤左翼 (0,0): (0,0)->(0,1)->(0,2)->(0,3) の3歩後に上面「1」になる初期回転を逆算！
-    //   → 結果: 衝突時に必ず 青(5) vs 赤(1) になり 100% 青が撃破！
+    // ・赤左翼 (0,0): (0,0)->(0,1)->(0,2)->(0,3) の3歩後に上面「1」になる初期回転を逆算
+    //   → 結果: 衝突時に必ず 青(5) vs 赤(1) になり 100% 青が撃破
     m_plannedInitialRots[0][0] = FindInitialRotationForEndFace({{0, 1}, {0, 1}, {0, 1}}, 1);
 
     // その他 2P 駒
@@ -307,9 +298,9 @@ void TrailerIntroScene::BuildDynamicScriptedMatch()
         p1AceChunks.push_back(std::move(chunk));
     }
 
-    // =========================================================================
-    // 【全17ターン 青無敗・出目勝ち完全保証・逆王手大逆転棋譜】
-    // =========================================================================
+    // ========================================================================
+    // 全17ターン 青無敗・出目勝ち完全保証・逆王手大逆転棋譜
+    // ========================================================================
 
     // Turn 0 (1P): エース駒 (2,7) が横移動を交えて前線へ進軍（チャンク0）
     if (p1AceChunks.size() >= 1)
@@ -332,7 +323,7 @@ void TrailerIntroScene::BuildDynamicScriptedMatch()
     // Turn 5 (2P): 赤精鋭 (8,0) が右端を南下し (8,3) へ
     m_scriptedTurns.push_back({{8, 0, 8, 1}, {8, 1, 8, 2}, {8, 2, 8, 3}});
 
-    // Turn 6 (1P): 青右翼 (6,4) -> (6,3) へ突撃！【青(6) vs 赤(1)】で100%確実に撃破！
+    // Turn 6 (1P): 青右翼 (6,4) -> (6,3) へ突撃！【青(6) vs 赤(1)】で100%確実に撃破
     m_scriptedTurns.push_back({{6, 4, 6, 3}});
 
     // Turn 7 (2P): 赤精鋭 (8,3) が右端を突破して (8,6) へ侵入
@@ -353,30 +344,29 @@ void TrailerIntroScene::BuildDynamicScriptedMatch()
     // Turn 11 (2P): 赤精鋭 (8,6) が横移動で (7,6) -> (6,6) へ滑り込み自軍王へ肉薄
     m_scriptedTurns.push_back({{8, 6, 7, 6}, {7, 6, 6, 6}});
 
-    // Turn 12 (1P): 青左翼 (0,4) -> (0,3) へ突撃！【青(5) vs 赤(1)】で100%確実に撃破！
+    // Turn 12 (1P): 青左翼 (0,4) -> (0,3) へ突撃！【青(5) vs 赤(1)】で100%確実に撃破
     m_scriptedTurns.push_back({{0, 4, 0, 3}});
 
-    // Turn 13 (2P): 赤精鋭 (6,6) が (5,6) -> (5,7) へ滑り込み、自軍王 (4,7) に絶体絶命の逆王手！！
+    // Turn 13 (2P): 赤精鋭 (6,6) が (5,6) -> (5,7) へ滑り込み、自軍王 (4,7) に絶体絶命の逆王手
     m_scriptedTurns.push_back({{6, 6, 5, 6}, {5, 6, 5, 7}});
 
-    // Turn 14 (1P): エース駒が王 (4,0) の目前まで肉薄して王手をかける！（チャンク2）
+    // Turn 14 (1P): エース駒が王 (4,0) の目前まで肉薄して王手をかける（チャンク2）
     if (p1AceChunks.size() >= 3)
     {
         m_scriptedTurns.push_back(p1AceChunks[2]);
     }
 
-    // Turn 15 (2P): 赤左援軍 (1,2) が (1,3) -> (1,4) -> (2,4) へ迫り盤面が最高潮の緊張感に！
+    // Turn 15 (2P): 赤左援軍 (1,2) が (1,3) -> (1,4) -> (2,4) へ迫り盤面が最高潮の緊張感に
     m_scriptedTurns.push_back({{1, 2, 1, 3}, {1, 3, 1, 4}, {1, 4, 2, 4}});
 
-    // Turn 16 (1P): 逆王手を受けた状態でのラストターン！
-    //               エース駒が敵王 (4,0) へ飛び込み、上面「1」で劇的大逆転勝利！！（チャンク3）
+    // Turn 16 (1P): 逆王手を受けた状態でのラストターン
+    //               エース駒が敵王 (4,0) へ飛び込み、上面「1」で勝利（チャンク3）
     for (size_t idx = 3; idx < p1AceChunks.size(); ++idx)
     {
         m_scriptedTurns.push_back(p1AceChunks[idx]);
     }
 }
 
-// PVシーン進入時に盤面・ロジック・逆算棋譜・降臨アニメーター・フェード描画リソース・MP4録画を初期化する
 void TrailerIntroScene::OnEnter(GameContext& gameContext)
 {
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
@@ -479,14 +469,12 @@ void TrailerIntroScene::OnEnter(GameContext& gameContext)
     m_videoRecorder.StartRecording(device, gameContext.deviceResources.GetRenderTarget(), L"TrailerIntro.mp4", 60);
 }
 
-// PVシーン離脱時に画面キャプチャ録画を安全に停止してファイルを確定させる
 void TrailerIntroScene::OnExit(GameContext& gameContext)
 {
     (void)gameContext;
     m_videoRecorder.StopRecording();
 }
 
-// 冒頭プロローグ演出（スポットライト点灯 → ダイス落下バウンド → 静止タメ → カメラへ突進・白フラッシュ）を更新する
 void TrailerIntroScene::UpdateIntroPrologue(float dt, float screenWidth, float screenHeight)
 {
     m_introTimer += dt;
@@ -613,7 +601,6 @@ void TrailerIntroScene::UpdateIntroPrologue(float dt, float screenWidth, float s
     }
 }
 
-// 冒頭プロローグの漆黒背景・加算ブレンドスポットライト・主役ダイス3Dモデル・パーティクル・白フラッシュを描画する
 void TrailerIntroScene::RenderIntroPrologue(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                             float screenWidth, float screenHeight)
 {
@@ -704,7 +691,6 @@ void TrailerIntroScene::RenderIntroPrologue(ID3D11DeviceContext* context, Direct
     context->RSSetState(states.CullCounterClockwise());
 }
 
-// 毎フレームのスキップ入力監視・プロローグ進行・全駒降臨アニメ・棋譜再生・クライマックス演出・カメラ更新を行う
 void TrailerIntroScene::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
     const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
@@ -856,7 +842,6 @@ void TrailerIntroScene::Update(Imase::ISceneController<SceneId>& sceneController
     m_cameraManager.Update(dt, kbState, m_keyboardTracker, false);
 }
 
-// 試合展開（青無敗の攻防 → 逆王手ピンチ → ラスト逆転）に連動したシネマティックカメラ制御
 void TrailerIntroScene::UpdateTrailerCamera(float dt, float elapsedTime)
 {
     DirectX::SimpleMath::Vector3 desiredTarget = DirectX::SimpleMath::Vector3::Zero;
@@ -915,7 +900,6 @@ void TrailerIntroScene::UpdateTrailerCamera(float dt, float elapsedTime)
     m_cameraManager.SetTarget(DirectX::SimpleMath::Vector3::Lerp(currentTarget, desiredTarget, followSpeed));
 }
 
-// プロローグまたは本編盤面・駒・吹き飛ばし・背景・パーティクル・フェードを描画し、録画フレームをキャプチャする
 void TrailerIntroScene::Render(GameContext& gameContext)
 {
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
@@ -959,7 +943,6 @@ void TrailerIntroScene::Render(GameContext& gameContext)
     }
 }
 
-// 画面全体を覆うフルスクリーン矩形をPrimitiveBatchで描画し、暗転フェードまたは白フラッシュ演出を行う
 void TrailerIntroScene::RenderScreenFade(ID3D11DeviceContext* context, DirectX::CommonStates& states)
 {
     if (!m_fadeEffect || !m_fadeBatch || !m_inputLayout)

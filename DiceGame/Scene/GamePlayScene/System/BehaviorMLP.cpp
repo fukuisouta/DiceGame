@@ -1,24 +1,25 @@
 ﻿//--------------------------------------------------------------------------------------
 // File: BehaviorMLP.cpp
 // 作成者: 福井爽太
-// 概要: 盤面状況に対する行動評価を行う軽量多層パーセプトロン（MLP）とマスターCSV全経験リプレイ管理クラスの実装
+// 概要: 盤面状況に対する行動評価を行う軽量多層パーセプトロン（MLP）と試合別CSV経験リプレイ管理クラスの実装
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "BehaviorMLP.h"
-#include <cmath>
 #include <algorithm>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
 #include <chrono>
+#include <cmath>
 #include <ctime>
-#include <numeric>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <numeric>
+#include <sstream>
 
 namespace
 {
     constexpr const char* WEIGHT_CACHE_FILENAME = "mlp_weights_cache.bin";
-    constexpr const char* MASTER_CSV_FILENAME = "master_experience.csv";
+    constexpr const char* MATCH_CSV_PREFIX = "match_";
+    constexpr const char* MATCH_CSV_EXT = ".csv";
     constexpr uint32_t WEIGHT_CACHE_MAGIC = 0x4D4C5035; // "MLP5"
     constexpr float WEIGHT_DECAY = 1e-5f;
 }
@@ -50,6 +51,7 @@ void BehaviorMLP::InitializeWeightsHe()
 
 float BehaviorMLP::Sigmoid(float x)
 {
+    // expオーバーフロー／アンダーフローを避けるため入力をクランプする
     const float clamped = std::clamp(x, -15.0f, 15.0f);
     return 1.0f / (1.0f + std::exp(-clamped));
 }
@@ -77,9 +79,13 @@ float BehaviorMLP::Forward(const std::array<float, MLPConstants::INPUT_DIM>& x) 
 int BehaviorMLP::SelectActionIndex(const std::vector<ActionFeatures>& candidates, float temperature)
 {
     if (candidates.empty())
+    {
         return -1;
+    }
     if (candidates.size() == 1)
+    {
         return 0;
+    }
 
     const float temp = (std::max)(0.05f, temperature);
     std::vector<float> scores(candidates.size(), 0.0f);
@@ -106,7 +112,9 @@ int BehaviorMLP::SelectActionIndex(const std::vector<ActionFeatures>& candidates
     {
         accum += probs[i];
         if (r <= accum)
+        {
             return static_cast<int>(i);
+        }
     }
     return static_cast<int>(candidates.size() - 1);
 }
@@ -114,7 +122,9 @@ int BehaviorMLP::SelectActionIndex(const std::vector<ActionFeatures>& candidates
 void BehaviorMLP::Train(const std::vector<TrainingSample>& dataset, int epochs, float learningRate)
 {
     if (dataset.empty())
+    {
         return;
+    }
 
     std::vector<size_t> indices(dataset.size());
     std::iota(indices.begin(), indices.end(), 0);
@@ -170,7 +180,9 @@ void BehaviorMLP::Train(const std::vector<TrainingSample>& dataset, int epochs, 
 void BehaviorMLP::TrainWithExperienceReplay(const std::vector<TrainingSample>& newMatchSamples, int epochs)
 {
     if (newMatchSamples.empty())
+    {
         return;
+    }
 
     // 1. 今回の試合データ + 過去の全履歴からランダム抽出したデータを混合
     std::vector<TrainingSample> mixedBatch = newMatchSamples;
@@ -199,6 +211,9 @@ void BehaviorMLP::TrainWithExperienceReplay(const std::vector<TrainingSample>& n
     m_replayBuffer.insert(m_replayBuffer.end(), newMatchSamples.begin(), newMatchSamples.end());
 }
 
+//--------------------------------------------------------------------------------------
+// 重みキャッシュ・試合別CSVの保存／読み込み
+//--------------------------------------------------------------------------------------
 bool BehaviorMLP::SaveWeightsCache(const std::string& directoryPath) const
 {
     namespace fs = std::filesystem;
@@ -208,7 +223,9 @@ bool BehaviorMLP::SaveWeightsCache(const std::string& directoryPath) const
     const fs::path cachePath = fs::path(directoryPath) / WEIGHT_CACHE_FILENAME;
     std::ofstream ofs(cachePath, std::ios::binary | std::ios::trunc);
     if (!ofs.is_open())
+    {
         return false;
+    }
 
     const uint32_t magic = WEIGHT_CACHE_MAGIC;
     ofs.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
@@ -226,12 +243,16 @@ bool BehaviorMLP::LoadWeightsCache(const std::string& directoryPath)
     const fs::path cachePath = fs::path(directoryPath) / WEIGHT_CACHE_FILENAME;
     std::ifstream ifs(cachePath, std::ios::binary);
     if (!ifs.is_open())
+    {
         return false;
+    }
 
     uint32_t magic = 0;
     ifs.read(reinterpret_cast<char*>(&magic), sizeof(magic));
     if (magic != WEIGHT_CACHE_MAGIC)
+    {
         return false;
+    }
 
     ifs.read(reinterpret_cast<char*>(&m_trainedMatchCount), sizeof(m_trainedMatchCount));
     ifs.read(reinterpret_cast<char*>(m_w1.data()), sizeof(m_w1));
@@ -241,18 +262,42 @@ bool BehaviorMLP::LoadWeightsCache(const std::string& directoryPath)
     return ifs.good();
 }
 
+std::string BehaviorMLP::GenerateMatchCSVFilename(const std::string& outcomeTag)
+{
+    using namespace std::chrono;
+    const auto now = system_clock::now();
+    const std::time_t nowTime = system_clock::to_time_t(now);
+    const auto ms = duration_cast<milliseconds>(now.time_since_epoch()) % 1000;
+
+    std::tm localTm = {};
+    localtime_s(&localTm, &nowTime);
+
+    static uint32_t matchSequence = 0;
+    ++matchSequence;
+
+    std::ostringstream oss;
+    oss << MATCH_CSV_PREFIX << std::put_time(&localTm, "%Y%m%d_%H%M%S") << "_" << std::setw(3) << std::setfill('0')
+        << ms.count() << "_" << std::setw(4) << std::setfill('0') << matchSequence << "_" << outcomeTag
+        << MATCH_CSV_EXT;
+    return oss.str();
+}
+
 void BehaviorMLP::AppendSamplesToCSVFile(const std::string& filePath, const std::string& outcomeTag,
                                          const std::vector<TrainingSample>& samples)
 {
     if (samples.empty())
+    {
         return;
+    }
 
     namespace fs = std::filesystem;
     const bool fileExists = fs::exists(filePath) && fs::file_size(filePath) > 0;
 
     std::ofstream ofs(filePath, std::ios::out | std::ios::app | std::ios::binary);
     if (!ofs.is_open())
+    {
         return;
+    }
 
     if (!fileExists)
     {
@@ -283,49 +328,27 @@ void BehaviorMLP::AppendSamplesToCSVFile(const std::string& filePath, const std:
     }
 }
 
-void BehaviorMLP::ConsolidateAndLoadMasterCSV(const std::string& directoryPath)
+void BehaviorMLP::LoadAllCSVsFromDirectory(const std::string& directoryPath)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(directoryPath, ec);
 
-    const fs::path masterPath = fs::path(directoryPath) / MASTER_CSV_FILENAME;
-
-    // 1. 既存の個別CSV（match_*.csv 等）があればすべて読み取ってマスターCSVへ統合
-    std::vector<fs::path> legacyCsvFiles;
+    std::vector<fs::path> csvFiles;
     for (const auto& entry : fs::directory_iterator(directoryPath, ec))
     {
-        if (entry.is_regular_file() && entry.path().extension() == ".csv" &&
-            entry.path().filename() != MASTER_CSV_FILENAME)
+        if (entry.is_regular_file() && entry.path().extension() == MATCH_CSV_EXT)
         {
-            legacyCsvFiles.push_back(entry.path());
+            csvFiles.push_back(entry.path());
         }
     }
 
-    if (!legacyCsvFiles.empty())
-    {
-        std::sort(legacyCsvFiles.begin(), legacyCsvFiles.end());
-        std::vector<TrainingSample> migratedSamples;
+    std::sort(csvFiles.begin(), csvFiles.end());
 
-        for (const auto& path : legacyCsvFiles)
-        {
-            const size_t beforeCount = migratedSamples.size();
-            ParseCSVFile(path.string(), migratedSamples);
-            if (migratedSamples.size() > beforeCount)
-            {
-                std::vector<TrainingSample> fileSlice(migratedSamples.begin() + beforeCount, migratedSamples.end());
-                AppendSamplesToCSVFile(masterPath.string(), "MIGRATED", fileSlice);
-            }
-           
-            fs::remove(path, ec);
-        }
-    }
-
-    // 2. マスターCSV1ファイルから過去の全経験をメモリへ読み込み
     m_replayBuffer.clear();
-    if (fs::exists(masterPath, ec))
+    for (const auto& path : csvFiles)
     {
-        ParseCSVFile(masterPath.string(), m_replayBuffer);
+        ParseCSVFile(path.string(), m_replayBuffer);
     }
 }
 
@@ -338,7 +361,7 @@ bool BehaviorMLP::LoadFastOrTrainFromDirectory(const std::string& directoryPath,
         return true;
     }
 
-    ConsolidateAndLoadMasterCSV(directoryPath);
+    LoadAllCSVsFromDirectory(directoryPath);
     return LoadAndTrainFromDirectory(directoryPath, epochs, learningRate);
 }
 
@@ -346,8 +369,11 @@ void BehaviorMLP::ParseCSVFile(const std::string& filePath, std::vector<Training
 {
     std::ifstream ifs(filePath, std::ios::binary);
     if (!ifs.is_open())
+    {
         return;
+    }
 
+    // バイナリ重みファイルの誤読込みを先頭マジック文字列で除外する
     char headerCheck[4] = {};
     ifs.read(headerCheck, 4);
     if (ifs.gcount() >= 4 && headerCheck[1] == 'P' && headerCheck[2] == 'L' && headerCheck[3] == 'M')
@@ -363,7 +389,9 @@ void BehaviorMLP::ParseCSVFile(const std::string& filePath, std::vector<Training
     while (std::getline(ifs, line))
     {
         if (line.empty())
+        {
             continue;
+        }
         if (!line.empty() && line.back() == '\r')
         {
             line.pop_back();
@@ -378,7 +406,9 @@ void BehaviorMLP::ParseCSVFile(const std::string& filePath, std::vector<Training
         {
             isFirstLine = false;
             if (line.find("step,") != std::string::npos || line.find("remaining_turn_ratio") != std::string::npos)
+            {
                 continue;
+            }
         }
 
         std::vector<std::string> tokens;
@@ -391,7 +421,9 @@ void BehaviorMLP::ParseCSVFile(const std::string& filePath, std::vector<Training
 
         constexpr size_t NEEDED_NUM_COLS = MLPConstants::INPUT_DIM + 1;
         if (tokens.size() < NEEDED_NUM_COLS)
+        {
             continue;
+        }
 
         const size_t startOffset = tokens.size() - NEEDED_NUM_COLS;
         TrainingSample sample;
@@ -406,6 +438,7 @@ void BehaviorMLP::ParseCSVFile(const std::string& filePath, std::vector<Training
         }
         catch (...)
         {
+            // 破損行・数値変換失敗行はスキップして読み込みを継続する
         }
     }
 }
@@ -414,14 +447,16 @@ bool BehaviorMLP::SaveMatchCSV(const std::string& directoryPath, const std::stri
                                const std::vector<TrainingSample>& matchSamples) const
 {
     if (matchSamples.empty())
+    {
         return true;
+    }
 
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(directoryPath, ec);
 
-    const fs::path masterPath = fs::path(directoryPath) / MASTER_CSV_FILENAME;
-    AppendSamplesToCSVFile(masterPath.string(), outcomeTag, matchSamples);
+    const fs::path matchPath = fs::path(directoryPath) / GenerateMatchCSVFilename(outcomeTag);
+    AppendSamplesToCSVFile(matchPath.string(), outcomeTag, matchSamples);
     return true;
 }
 
@@ -429,10 +464,12 @@ bool BehaviorMLP::LoadAndTrainFromDirectory(const std::string& directoryPath, in
 {
     if (m_replayBuffer.empty())
     {
-        ConsolidateAndLoadMasterCSV(directoryPath);
+        LoadAllCSVsFromDirectory(directoryPath);
     }
     if (m_replayBuffer.empty())
+    {
         return false;
+    }
 
     Train(m_replayBuffer, epochs, learningRate);
     m_trainedMatchCount = (std::max)(m_trainedMatchCount, static_cast<int>(m_replayBuffer.size() / 30));

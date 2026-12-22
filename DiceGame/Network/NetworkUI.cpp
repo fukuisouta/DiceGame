@@ -5,8 +5,8 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "NetworkUI.h"
-#include "imgui.h"
 #include <cstring>
+#include "imgui.h"
 
 namespace NetworkUIStyleConstants
 {
@@ -14,17 +14,21 @@ namespace NetworkUIStyleConstants
     constexpr float BUTTON_HEIGHT = 40.0f; // テストUIボタン高さ
 }
 
-// 初期化処理
+//--------------------------------------------------------------------------------------
+// 初期化：ローカルIPアドレスを初期値として入力欄へ設定
+//--------------------------------------------------------------------------------------
 void NetworkUI::Initialize()
 {
-    std::string myIP = GetLocalIPAddress();
-    if (!myIP.empty())
+    const std::string localIpAddress = GetLocalIPAddress();
+    if (!localIpAddress.empty())
     {
-        strcpy_s(m_ipBuffer, sizeof(m_ipBuffer), myIP.c_str());
+        strcpy_s(m_ipBuffer, sizeof(m_ipBuffer), localIpAddress.c_str());
     }
 }
 
-// 現在の接続状態に応じたステータスメッセージの更新
+//--------------------------------------------------------------------------------------
+// 現在の接続状態に応じたステータスメッセージ更新
+//--------------------------------------------------------------------------------------
 void NetworkUI::UpdateConnectionStatus(const NetworkManager& networkManager)
 {
     if (!networkManager.IsConnected())
@@ -47,7 +51,9 @@ void NetworkUI::UpdateConnectionStatus(const NetworkManager& networkManager)
     }
 }
 
+//--------------------------------------------------------------------------------------
 // ホスト側UIセクションの描画
+//--------------------------------------------------------------------------------------
 void NetworkUI::RenderHostSection(NetworkManager& networkManager)
 {
     ImGui::Text(reinterpret_cast<const char*>(u8"【自分で部屋を作る場合】"));
@@ -65,7 +71,9 @@ void NetworkUI::RenderHostSection(NetworkManager& networkManager)
     }
 }
 
+//--------------------------------------------------------------------------------------
 // クライアント側UIセクションの描画
+//--------------------------------------------------------------------------------------
 void NetworkUI::RenderClientSection(NetworkManager& networkManager)
 {
     ImGui::Text(reinterpret_cast<const char*>(u8"【友達の部屋に入る場合】"));
@@ -85,7 +93,9 @@ void NetworkUI::RenderClientSection(NetworkManager& networkManager)
     }
 }
 
+//--------------------------------------------------------------------------------------
 // テストUI描画
+//--------------------------------------------------------------------------------------
 void NetworkUI::RenderUI(NetworkManager& networkManager)
 {
     if (!m_isVisible)

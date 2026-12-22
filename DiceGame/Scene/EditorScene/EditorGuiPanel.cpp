@@ -5,12 +5,15 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "EditorGuiPanel.h"
-#include <imgui.h>
-#include <filesystem>
 #include <cstring>
+#include <filesystem>
+#include <imgui.h>
 
+//--------------------------------------------------------------------------------------
+// 画面最上部のメインメニューバー描画
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::RenderMainMenuBar(ID3D11Device* device, EditorState& state, EditorCameraController& camera,
-                                       EditorObjectManager& objManager) const
+                                       EditorObjectManager& objectManager) const
 {
     if (!ImGui::BeginMainMenuBar())
     {
@@ -21,20 +24,20 @@ void EditorGuiPanel::RenderMainMenuBar(ID3D11Device* device, EditorState& state,
     {
         if (ImGui::MenuItem("Load Title Scene Data"))
         {
-            objManager.LoadFromJson(device, state, camera, "Resources/Data/title_scene.json");
+            objectManager.LoadFromJson(device, state, camera, "Resources/Data/title_scene.json");
         }
         if (ImGui::MenuItem("Load Select Scene Data"))
         {
-            objManager.LoadFromJson(device, state, camera, "Resources/Data/select_scene.json");
+            objectManager.LoadFromJson(device, state, camera, "Resources/Data/select_scene.json");
         }
         if (ImGui::MenuItem("Load Gameplay Scene Data"))
         {
-            objManager.LoadFromJson(device, state, camera, "Resources/Data/scene_layout.json");
+            objectManager.LoadFromJson(device, state, camera, "Resources/Data/scene_layout.json");
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Save Current File"))
         {
-            objManager.SaveToJson(state, state.currentFilePath);
+            objectManager.SaveToJson(state, state.currentFilePath);
         }
         ImGui::EndMenu();
     }
@@ -42,7 +45,10 @@ void EditorGuiPanel::RenderMainMenuBar(ID3D11Device* device, EditorState& state,
     ImGui::EndMainMenuBar();
 }
 
-void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& objManager, float leftAreaWidth) const
+//--------------------------------------------------------------------------------------
+// 上部ツールバー描画（モード切替・プレビュー再生・保存）
+//--------------------------------------------------------------------------------------
+void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& objectManager, float leftAreaWidth) const
 {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -53,8 +59,9 @@ void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& o
     ImGui::Begin("##TopToolbar", nullptr, TOOLBAR_FLAGS);
 
     const bool isGridMode = (state.editorMode == EditorConstants::MODE_GRID);
-    const bool isObjMode = (state.editorMode == EditorConstants::MODE_SCENE_OBJECTS);
+    const bool isObjectMode = (state.editorMode == EditorConstants::MODE_SCENE_OBJECTS);
 
+    // 現在アクティブなモードボタンのみ赤系で強調表示する
     if (isGridMode)
     {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.2f, 0.2f, 1.0f));
@@ -70,7 +77,7 @@ void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& o
 
     ImGui::SameLine();
 
-    if (isObjMode)
+    if (isObjectMode)
     {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.2f, 0.2f, 1.0f));
     }
@@ -78,7 +85,7 @@ void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& o
     {
         state.editorMode = EditorConstants::MODE_SCENE_OBJECTS;
     }
-    if (isObjMode)
+    if (isObjectMode)
     {
         ImGui::PopStyleColor();
     }
@@ -106,12 +113,15 @@ void EditorGuiPanel::RenderTopToolbar(EditorState& state, EditorObjectManager& o
     ImGui::SameLine();
     if (ImGui::Button("Save"))
     {
-        objManager.SaveToJson(state, state.currentFilePath);
+        objectManager.SaveToJson(state, state.currentFilePath);
     }
 
     ImGui::End();
 }
 
+//--------------------------------------------------------------------------------------
+// 選択中オブジェクトのインスペクタ描画
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::RenderSelectedObjectInspector(EditorState& state) const
 {
     if (state.selectedIndex < 0 || state.selectedIndex >= static_cast<int>(state.placedObjects.size()))
@@ -120,7 +130,7 @@ void EditorGuiPanel::RenderSelectedObjectInspector(EditorState& state) const
         return;
     }
 
-    PlacedObject& selObj = state.placedObjects[state.selectedIndex];
+    PlacedObject& selectedObject = state.placedObjects[state.selectedIndex];
     if (ImGui::BeginTable("TransformTable", EditorGuiConstants::TRANSFORM_TABLE_COLUMNS,
                           ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable))
     {
@@ -128,36 +138,36 @@ void EditorGuiPanel::RenderSelectedObjectInspector(EditorState& state) const
         ImGui::TableSetColumnIndex(0);
         ImGui::Text("Name");
         ImGui::TableSetColumnIndex(1);
-        ImGui::Text("%s", selObj.name.c_str());
+        ImGui::Text("%s", selectedObject.name.c_str());
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::Text("Tag");
         ImGui::TableSetColumnIndex(1);
-        char tagBuf[EditorConstants::TAG_BUFFER_SIZE] = {0};
-        strcpy_s(tagBuf, selObj.tag.c_str());
-        if (ImGui::InputText("##Tag", tagBuf, sizeof(tagBuf)))
+        char tagBuffer[EditorConstants::TAG_BUFFER_SIZE] = {};
+        strcpy_s(tagBuffer, selectedObject.tag.c_str());
+        if (ImGui::InputText("##Tag", tagBuffer, sizeof(tagBuffer)))
         {
-            selObj.tag = tagBuf;
+            selectedObject.tag = tagBuffer;
         }
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::Text("Position");
         ImGui::TableSetColumnIndex(1);
-        ImGui::DragFloat3("##Pos", &selObj.position.x, EditorStyleConstants::DRAG_POS_SPEED);
+        ImGui::DragFloat3("##Pos", &selectedObject.position.x, EditorStyleConstants::DRAG_POS_SPEED);
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::Text("Rotation");
         ImGui::TableSetColumnIndex(1);
-        ImGui::DragFloat3("##Rot", &selObj.rotation.x, EditorStyleConstants::DRAG_ROT_SPEED);
+        ImGui::DragFloat3("##Rot", &selectedObject.rotation.x, EditorStyleConstants::DRAG_ROT_SPEED);
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::Text("Scale");
         ImGui::TableSetColumnIndex(1);
-        ImGui::DragFloat3("##Scale", &selObj.scale.x, EditorStyleConstants::DRAG_SCALE_SPEED);
+        ImGui::DragFloat3("##Scale", &selectedObject.scale.x, EditorStyleConstants::DRAG_SCALE_SPEED);
 
         ImGui::EndTable();
     }
@@ -169,6 +179,9 @@ void EditorGuiPanel::RenderSelectedObjectInspector(EditorState& state) const
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 右上段 Info パネル描画
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::RenderInfoPanel(EditorState& state, const DiceBattleGame& gameLogic, float panelPosX,
                                      float panelPosY, float panelHeight) const
 {
@@ -186,16 +199,19 @@ void EditorGuiPanel::RenderInfoPanel(EditorState& state, const DiceBattleGame& g
     else
     {
         ImGui::Text("--- Field & Dice Settings ---");
-        static int selectedX = 0;
-        static int selectedY = 0;
-        ImGui::SliderInt("Grid X", &selectedX, 0, gameLogic.GetBoardWidth() - 1);
-        ImGui::SliderInt("Grid Y", &selectedY, 0, gameLogic.GetBoardHeight() - 1);
+        static int selectedGridX = 0;
+        static int selectedGridY = 0;
+        ImGui::SliderInt("Grid X", &selectedGridX, 0, gameLogic.GetBoardWidth() - 1);
+        ImGui::SliderInt("Grid Y", &selectedGridY, 0, gameLogic.GetBoardHeight() - 1);
     }
 
     ImGui::End();
 }
 
-void EditorGuiPanel::RenderHierarchyTab(EditorState& state, EditorObjectManager& objManager) const
+//--------------------------------------------------------------------------------------
+// Hierarchy タブ描画（配置済みオブジェクト一覧と右クリック操作）
+//--------------------------------------------------------------------------------------
+void EditorGuiPanel::RenderHierarchyTab(EditorState& state, EditorObjectManager& objectManager) const
 {
     ImGui::TextDisabled("Drop .cmo / .png / .jpg into window to add");
     ImGui::Separator();
@@ -213,42 +229,43 @@ void EditorGuiPanel::RenderHierarchyTab(EditorState& state, EditorObjectManager&
     if (ImGui::BeginPopupContextWindow("HierarchyContextMenu",
                                        ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
     {
-        if (ImGui::MenuItem("Paste", "Ctrl+V", nullptr, objManager.HasClipboard()))
+        if (ImGui::MenuItem("Paste", "Ctrl+V", nullptr, objectManager.HasClipboard()))
         {
-            objManager.Paste(state);
+            objectManager.Paste(state);
         }
         ImGui::EndPopup();
     }
 
+    // ループ中の配列要素削除を避けるため、削除対象は一旦インデックスだけ記録する
     int deleteIndex = EditorConstants::INVALID_SELECTION_INDEX;
-    for (size_t i = 0; i < state.placedObjects.size(); ++i)
+    for (size_t index = 0; index < state.placedObjects.size(); ++index)
     {
-        ImGui::PushID(static_cast<int>(i));
-        const bool isSelected = (static_cast<int>(i) == state.selectedIndex);
-        const std::string label = state.placedObjects[i].name + " [" + state.placedObjects[i].tag + "]";
+        ImGui::PushID(static_cast<int>(index));
+        const bool isSelected = (static_cast<int>(index) == state.selectedIndex);
+        const std::string label = state.placedObjects[index].name + " [" + state.placedObjects[index].tag + "]";
         if (ImGui::Selectable(label.c_str(), isSelected))
         {
-            state.selectedIndex = static_cast<int>(i);
+            state.selectedIndex = static_cast<int>(index);
         }
 
         if (ImGui::BeginPopupContextItem())
         {
             if (ImGui::MenuItem("Duplicate", "Ctrl+D"))
             {
-                objManager.Duplicate(state, static_cast<int>(i));
+                objectManager.Duplicate(state, static_cast<int>(index));
             }
             if (ImGui::MenuItem("Copy", "Ctrl+C"))
             {
-                objManager.CopySelected(state);
+                objectManager.CopySelected(state);
             }
-            if (ImGui::MenuItem("Paste", "Ctrl+V", nullptr, objManager.HasClipboard()))
+            if (ImGui::MenuItem("Paste", "Ctrl+V", nullptr, objectManager.HasClipboard()))
             {
-                objManager.Paste(state);
+                objectManager.Paste(state);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Delete", "Delete"))
             {
-                deleteIndex = static_cast<int>(i);
+                deleteIndex = static_cast<int>(index);
             }
             ImGui::EndPopup();
         }
@@ -264,6 +281,7 @@ void EditorGuiPanel::RenderHierarchyTab(EditorState& state, EditorObjectManager&
         }
         else if (state.selectedIndex > deleteIndex)
         {
+            // 削除対象より後ろを選択していた場合、選択インデックスが1つズレないよう補正する
             state.selectedIndex--;
         }
     }
@@ -271,8 +289,11 @@ void EditorGuiPanel::RenderHierarchyTab(EditorState& state, EditorObjectManager&
     ImGui::EndChild();
 }
 
+//--------------------------------------------------------------------------------------
+// Scenes タブ描画（JSON一覧のダブルクリック読込）
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::RenderScenesTab(ID3D11Device* device, EditorState& state, EditorCameraController& camera,
-                                     EditorObjectManager& objManager) const
+                                     EditorObjectManager& objectManager) const
 {
     ImGui::TextDisabled("Double-click .json to load & edit");
     ImGui::Separator();
@@ -283,25 +304,28 @@ void EditorGuiPanel::RenderScenesTab(ID3D11Device* device, EditorState& state, E
     {
         for (const auto& entry : std::filesystem::directory_iterator(EditorGuiConstants::SCENE_DATA_DIR))
         {
-            if (entry.path().extension() == ".json")
+            if (entry.path().extension() != ".json")
             {
-                const std::string filename = entry.path().filename().string();
-                const std::string fullPath = entry.path().string();
-                const bool isCurrent = (fullPath == state.currentFilePath);
-                if (isCurrent)
-                {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.8f, 0.2f, 1.0f));
-                }
-                ImGui::Selectable(filename.c_str());
-                if (isCurrent)
-                {
-                    ImGui::PopStyleColor();
-                }
+                continue;
+            }
 
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                {
-                    objManager.LoadFromJson(device, state, camera, fullPath);
-                }
+            const std::string filename = entry.path().filename().string();
+            const std::string fullPath = entry.path().string();
+            const bool isCurrent = (fullPath == state.currentFilePath);
+
+            if (isCurrent)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.8f, 0.2f, 1.0f));
+            }
+            ImGui::Selectable(filename.c_str());
+            if (isCurrent)
+            {
+                ImGui::PopStyleColor();
+            }
+
+            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            {
+                objectManager.LoadFromJson(device, state, camera, fullPath);
             }
         }
     }
@@ -309,8 +333,11 @@ void EditorGuiPanel::RenderScenesTab(ID3D11Device* device, EditorState& state, E
     ImGui::EndChild();
 }
 
+//--------------------------------------------------------------------------------------
+// 右下段 Project View パネル描画
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::RenderProjectView(ID3D11Device* device, EditorState& state, EditorCameraController& camera,
-                                       EditorObjectManager& objManager, float panelPosX, float panelPosY,
+                                       EditorObjectManager& objectManager, float panelPosX, float panelPosY,
                                        float panelHeight) const
 {
     ImGui::SetNextWindowPos(ImVec2(panelPosX, panelPosY));
@@ -324,13 +351,13 @@ void EditorGuiPanel::RenderProjectView(ID3D11Device* device, EditorState& state,
     {
         if (state.editorMode == EditorConstants::MODE_SCENE_OBJECTS && ImGui::BeginTabItem("Hierarchy"))
         {
-            RenderHierarchyTab(state, objManager);
+            RenderHierarchyTab(state, objectManager);
             ImGui::EndTabItem();
         }
 
         if (ImGui::BeginTabItem("Scenes"))
         {
-            RenderScenesTab(device, state, camera, objManager);
+            RenderScenesTab(device, state, camera, objectManager);
             ImGui::EndTabItem();
         }
 
@@ -340,8 +367,11 @@ void EditorGuiPanel::RenderProjectView(ID3D11Device* device, EditorState& state,
     ImGui::End();
 }
 
+//--------------------------------------------------------------------------------------
+// エディタ全体のGUI描画エントリポイント
+//--------------------------------------------------------------------------------------
 void EditorGuiPanel::Render(GameContext& gameContext, EditorState& state, EditorCameraController& camera,
-                            EditorObjectManager& objManager, const DiceBattleGame& gameLogic)
+                            EditorObjectManager& objectManager, const DiceBattleGame& gameLogic)
 {
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -352,9 +382,9 @@ void EditorGuiPanel::Render(GameContext& gameContext, EditorState& state, Editor
     const float rightPanelHeightTop = workSize.y * EditorStyleConstants::RIGHT_PANEL_TOP_RATIO;
     const float rightPanelHeightBottom = workSize.y - rightPanelHeightTop;
 
-    RenderMainMenuBar(device, state, camera, objManager);
-    RenderTopToolbar(state, objManager, leftAreaWidth);
+    RenderMainMenuBar(device, state, camera, objectManager);
+    RenderTopToolbar(state, objectManager, leftAreaWidth);
     RenderInfoPanel(state, gameLogic, rightPanelPosX, workPos.y, rightPanelHeightTop);
-    RenderProjectView(device, state, camera, objManager, rightPanelPosX, workPos.y + rightPanelHeightTop,
+    RenderProjectView(device, state, camera, objectManager, rightPanelPosX, workPos.y + rightPanelHeightTop,
                       rightPanelHeightBottom);
 }

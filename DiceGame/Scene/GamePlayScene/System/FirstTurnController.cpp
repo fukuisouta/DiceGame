@@ -5,69 +5,79 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "FirstTurnController.h"
-#include "GameContext.h"
-#include "PieceDropAnimator.h"
-#include "TurnManager.h"
-#include "GameLogManager.h"
-#include "NetworkSyncCoordinator.h"
-#include "Framework/SoundManager.h"
-#include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <wrl/client.h>
+#include "Framework/SoundManager.h"
+#include "GameContext.h"
+#include "GameLogManager.h"
+#include "NetworkSyncCoordinator.h"
+#include "PieceDropAnimator.h"
+#include "TurnManager.h"
 
+// ============================================================================
+// 先攻・後攻決定演出定数定義
+// ============================================================================
 namespace FirstTurnConstants
 {
-    constexpr uint8_t PLAYER_ROLE_DRAW = 0;
-    constexpr uint8_t PLAYER_ROLE_P1 = 1;
-    constexpr uint8_t PLAYER_ROLE_P2 = 2;
+    // サーバー／判定結果のプレイヤー識別子
+    constexpr uint8_t PLAYER_ROLE_DRAW = 0; // 引き分け（再ロール）
+    constexpr uint8_t PLAYER_ROLE_P1 = 1;   // 1P（青）
+    constexpr uint8_t PLAYER_ROLE_P2 = 2;   // 2P（赤）
 
-    constexpr int MIN_DICE_FACE = 1;
-    constexpr int MAX_DICE_FACE = 6;
+    // ダイスの出目範囲
+    constexpr int MIN_DICE_FACE = 1; // 最小出目
+    constexpr int MAX_DICE_FACE = 6; // 最大出目
 
-    constexpr float ROLL_DURATION = 2.0f;
-    constexpr float WAIT_TENSION_TIME = 0.6f;
-    constexpr float RESULT_DISPLAY_TIME = 2.8f;
-    constexpr float SPOTLIGHT_FADE_OUT_TIME = 0.6f;
-    constexpr float SPOTLIGHT_FADE_IN_SPEED = 2.0f;
-    constexpr float GAME_START_NOTICE_DURATION = 1.8f;
+    // 演出・遷移タイマー（秒）
+    constexpr float ROLL_DURATION = 2.0f;              // ダイス投擲〜着地までの総時間
+    constexpr float WAIT_TENSION_TIME = 0.6f;          // 自分の出目確定後のタメ時間
+    constexpr float RESULT_DISPLAY_TIME = 2.8f;        // 結果・先攻発表の表示時間
+    constexpr float SPOTLIGHT_FADE_OUT_TIME = 0.6f;    // 結果終了前のライト消灯フェード時間
+    constexpr float SPOTLIGHT_FADE_IN_SPEED = 2.0f;    // 暗転・ライトのフェードイン速度（/秒）
+    constexpr float GAME_START_NOTICE_DURATION = 1.8f; // 「GAME START」通知の表示時間
 
-    constexpr float DICE_OFFSET_X = 2.2f;
-    constexpr float DICE_INIT_Y = 2.5f;
-    constexpr float DICE_TARGET_Y = 2.2f;
-    constexpr float THROW_START_X = 5.5f;
-    constexpr float THROW_START_Y = 3.5f;
-    constexpr float THROW_START_Z = 9.5f;
+    // 演出用ダイスの配置・投擲座標（ワールド座標）
+    constexpr float DICE_OFFSET_X = 2.2f; // 画面中央からの左右オフセット
+    constexpr float DICE_INIT_Y = 2.5f;   // 初期化時の待機高さ
+    constexpr float DICE_TARGET_Y = 2.2f; // 着地時の目標高さ
+    constexpr float THROW_START_X = 5.5f; // 投擲開始位置 X（左右対称）
+    constexpr float THROW_START_Y = 3.5f; // 投擲開始位置 Y
+    constexpr float THROW_START_Z = 9.5f; // 投擲開始位置 Z（手前／奥）
 
-    constexpr float THROW_AIR_RATIO = 0.60f;
-    constexpr float THROW_BOUNCE_RATIO = 0.40f;
-    constexpr float THROW_ARC_HEIGHT = 4.5f;
-    constexpr float THROW_BOUNCE_HEIGHT = 1.2f;
-    constexpr float THROW_SNAP_RATE = 0.35f;
+    // 放物線投擲・バウンド軌道パラメータ
+    constexpr float THROW_AIR_RATIO = 0.60f;    // 全体時間のうち滞空が占める割合
+    constexpr float THROW_BOUNCE_RATIO = 0.40f; // 全体時間のうちバウンドが占める割合
+    constexpr float THROW_ARC_HEIGHT = 4.5f;    // 投擲時の放物線の最高高さ
+    constexpr float THROW_BOUNCE_HEIGHT = 1.2f; // バウンド時の跳ね高さ
+    constexpr float THROW_SNAP_RATE = 0.35f;    // バウンド中に目標出目へ補間する強さ
 
-    constexpr float SPIN1_YAW = 11.0f;
-    constexpr float SPIN1_PITCH = 9.0f;
-    constexpr float SPIN1_ROLL = 7.5f;
-    constexpr float SPIN2_YAW = -10.5f;
-    constexpr float SPIN2_PITCH = 9.5f;
-    constexpr float SPIN2_ROLL = -8.0f;
+    // 投擲中のダイス回転速度（rad/秒）
+    constexpr float SPIN1_YAW = 11.0f;  // 1Pダイスのヨー回転速度
+    constexpr float SPIN1_PITCH = 9.0f; // 1Pダイスのピッチ回転速度
+    constexpr float SPIN1_ROLL = 7.5f;  // 1Pダイスのロール回転速度
+    constexpr float SPIN2_YAW = -10.5f; // 2Pダイスのヨー回転速度
+    constexpr float SPIN2_PITCH = 9.5f; // 2Pダイスのピッチ回転速度
+    constexpr float SPIN2_ROLL = -8.0f; // 2Pダイスのロール回転速度
 
-    constexpr float ALPHA_EPSILON = 0.001f;
-    constexpr float SCREEN_DIM_ALPHA = 0.68f;
-    constexpr int SPOTLIGHT_SEGMENTS = 32;
-    constexpr float SPOTLIGHT_TOP_Y = 14.0f;
-    constexpr float SPOTLIGHT_BOT_Y = 1.2f;
-    constexpr float SPOTLIGHT_TOP_RADIUS = 0.45f;
-    constexpr float SPOTLIGHT_BOT_RADIUS = 2.6f;
-    constexpr float SPOTLIGHT_TOP_ALPHA = 0.45f;
-    constexpr float SPOTLIGHT_FLOOR_ALPHA = 0.65f;
+    // 暗転・スポットライト描画パラメータ
+    constexpr float ALPHA_EPSILON = 0.001f;        // 描画をスキップする最小アルファしきい値
+    constexpr float SCREEN_DIM_ALPHA = 0.68f;      // 背景暗転オーバーレイの最大不透明度
+    constexpr int SPOTLIGHT_SEGMENTS = 32;         // スポットライト円錐の分割数
+    constexpr float SPOTLIGHT_TOP_Y = 14.0f;       // 光源（上端）のY座標
+    constexpr float SPOTLIGHT_BOT_Y = 1.2f;        // 盤面照射位置（下端）のY座標
+    constexpr float SPOTLIGHT_TOP_RADIUS = 0.45f;  // 上端の半径
+    constexpr float SPOTLIGHT_BOT_RADIUS = 2.6f;   // 下端（盤面）の半径
+    constexpr float SPOTLIGHT_TOP_ALPHA = 0.45f;   // 光源付近の不透明度
+    constexpr float SPOTLIGHT_FLOOR_ALPHA = 0.65f; // 盤面中央の照射光の不透明度
 
-    constexpr size_t LOG_BUFFER_SIZE = 128;
-    constexpr float HALF_SCALE = 0.5f;
-    constexpr float BANNER_TEXT_OFFSET_X = 160.0f;
-    constexpr float BANNER_TEXT_Y = 30.0f;
+    // 2D案内テキスト・ログ描画パラメータ
+    constexpr size_t LOG_BUFFER_SIZE = 128;        // メッセージ整形バッファサイズ（文字数）
+    constexpr float HALF_SCALE = 0.5f;             // 画面中央座標算出用の係数
+    constexpr float BANNER_TEXT_OFFSET_X = 160.0f; // 画面中央からのテキスト左寄せ補正（px）
+    constexpr float BANNER_TEXT_Y = 30.0f;         // 案内テキストのY座標（px）
 }
-
 DirectX::SimpleMath::Quaternion FirstTurnController::GetDiceFaceRotation(int face)
 {
     switch (face)
@@ -167,6 +177,9 @@ bool FirstTurnController::ConsumeJustFinished()
     return true;
 }
 
+//--------------------------------------------------------------------------------------
+// 導入シーケンス・先攻決定フロー更新
+//--------------------------------------------------------------------------------------
 bool FirstTurnController::UpdateIntroSequence(float dt, GameContext& gameContext, PieceDropAnimator& dropAnimator,
                                               DiceBattleGame& gameLogic, TurnManager& turnManager,
                                               GameLogManager& logManager, NetworkSyncCoordinator& syncCoordinator,
@@ -441,6 +454,9 @@ void FirstTurnController::Update(float dt, GameContext& gameContext)
     }
 }
 
+//--------------------------------------------------------------------------------------
+// 暗転・スポットライト・3Dダイス・2Dテキスト描画
+//--------------------------------------------------------------------------------------
 void FirstTurnController::RenderScreenDim(ID3D11DeviceContext* context,
                                           DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* colorBatch,
                                           DirectX::BasicEffect* colorEffect) const

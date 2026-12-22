@@ -11,9 +11,9 @@ void OriginalGamePlayScene::OnModeEnter(GameContext& gameContext)
     m_modeCoordinator.OnEnter(gameContext, GetLogManager());
 }
 
-void OriginalGamePlayScene::OnModeUpdate(float dt, GameContext& gameContext)
+void OriginalGamePlayScene::OnModeUpdate(float deltaTime, GameContext& gameContext)
 {
-    (void)dt;
+    (void)deltaTime;
     m_modeCoordinator.Update(gameContext, GetGameLogic(), GetMovementController(), GetNetworkSyncCoordinator());
 }
 

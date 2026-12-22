@@ -5,16 +5,18 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <string>
-#include <fstream>
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <string>
 #include <DirectXMath.h>
-#include <SimpleMath.h>
 #include <Keyboard.h>
+#include <SimpleMath.h>
 #include <nlohmann/json.hpp>
 
+// ============================================================================
 // カメラコントローラー用定数定義
+// ============================================================================
 namespace CameraControllerConstants
 {
     constexpr float DEFAULT_EYE_X = 0.0f;     // カメラ初期位置X
@@ -36,15 +38,17 @@ namespace CameraControllerConstants
     constexpr int JSON_INDENT_SPACES = 4;     // JSON保存時のインデント幅
 }
 
+// ============================================================================
 // カメラのパラメーター設定・行列計算およびキー入力操作を行う制御クラス
+// ============================================================================
 class CameraController
 {
 public:
     CameraController() = default;
     ~CameraController() = default;
 
-    // カメラ設定（ピッチ角・距離・ターゲット等）をJSONファイルから読み込む関数
-    // 引数 filePath: 読み込み対象のJSONファイルパス
+    /// @brief カメラ設定（ピッチ角・距離・ターゲット）をJSONファイルから読み込む
+    /// @param filePath 読み込み対象のJSONファイルパス
     void LoadConfig(const std::string& filePath)
     {
         std::ifstream file(filePath);
@@ -55,68 +59,71 @@ public:
 
         try
         {
-            nlohmann::json j = {};
-            file >> j;
+            nlohmann::json configJson = {};
+            file >> configJson;
 
-            m_pitch = j.value("pitch", m_pitch);
-            m_distance = j.value("distance", m_distance);
+            m_pitch = configJson.value("pitch", m_pitch);
+            m_distance = configJson.value("distance", m_distance);
 
-            if (j.contains("target") && j["target"].is_array() && j["target"].size() >= 3)
+            if (configJson.contains("target") && configJson["target"].is_array() && configJson["target"].size() >= 3)
             {
-                m_target.x = j["target"][0].get<float>();
-                m_target.y = j["target"][1].get<float>();
-                m_target.z = j["target"][2].get<float>();
+                m_target.x = configJson["target"][0].get<float>();
+                m_target.y = configJson["target"][1].get<float>();
+                m_target.z = configJson["target"][2].get<float>();
             }
 
             UpdateEyePosition();
         }
         catch (...)
         {
+            // 設定ファイルの破損時は既存の既定パラメータを維持して続行する
         }
     }
 
-    // 現在のカメラ設定をJSONファイルへ書き出し保存する関数
-    // 引数 filePath: 出力先のJSONファイルパス
+    /// @brief 現在のカメラ設定をJSONファイルへ書き出し保存する
+    /// @param filePath 出力先のJSONファイルパス
     void SaveConfig(const std::string& filePath) const
     {
-        nlohmann::json j = {};
-        j["pitch"] = m_pitch;
-        j["distance"] = m_distance;
-        j["target"] = {m_target.x, m_target.y, m_target.z};
-        j["eye"] = {m_eye.x, m_eye.y, m_eye.z};
+        nlohmann::json configJson = {};
+        configJson["pitch"] = m_pitch;
+        configJson["distance"] = m_distance;
+        configJson["target"] = {m_target.x, m_target.y, m_target.z};
+        configJson["eye"] = {m_eye.x, m_eye.y, m_eye.z};
 
         std::ofstream file(filePath);
         if (!file.is_open())
         {
             return;
         }
-        file << j.dump(CameraControllerConstants::JSON_INDENT_SPACES);
+        file << configJson.dump(CameraControllerConstants::JSON_INDENT_SPACES);
     }
 
-    // 毎フレームのキーボード入力による視点操作更新を実行する関数
-    // 引数 dt: デルタタイム, kbState: キーボード状態, isCtrlPressed: Ctrlキーが押下されているかのフラグ
-    void Update(float dt, const DirectX::Keyboard::State& kbState, bool isCtrlPressed)
+    /// @brief 毎フレームのキーボード入力による視点操作更新を実行する
+    /// @param deltaTime 前フレームからの経過時間（秒）
+    /// @param keyboardState 現在のキーボード状態
+    /// @param isCtrlPressed Ctrlキーが押下されているか
+    void Update(float deltaTime, const DirectX::Keyboard::State& keyboardState, bool isCtrlPressed)
     {
         if (!isCtrlPressed)
         {
             return;
         }
 
-        if (kbState.Up)
+        if (keyboardState.Up)
         {
-            m_pitch += CameraControllerConstants::PITCH_ADJUST_SPEED * dt;
+            m_pitch += CameraControllerConstants::PITCH_ADJUST_SPEED * deltaTime;
         }
-        if (kbState.Down)
+        if (keyboardState.Down)
         {
-            m_pitch -= CameraControllerConstants::PITCH_ADJUST_SPEED * dt;
+            m_pitch -= CameraControllerConstants::PITCH_ADJUST_SPEED * deltaTime;
         }
-        if (kbState.PageUp)
+        if (keyboardState.PageUp)
         {
-            m_distance -= CameraControllerConstants::ZOOM_ADJUST_SPEED * dt;
+            m_distance -= CameraControllerConstants::ZOOM_ADJUST_SPEED * deltaTime;
         }
-        if (kbState.PageDown)
+        if (keyboardState.PageDown)
         {
-            m_distance += CameraControllerConstants::ZOOM_ADJUST_SPEED * dt;
+            m_distance += CameraControllerConstants::ZOOM_ADJUST_SPEED * deltaTime;
         }
 
         m_pitch = std::clamp(m_pitch, CameraControllerConstants::MIN_PITCH_DEGREE,
@@ -127,16 +134,14 @@ public:
         UpdateEyePosition();
     }
 
-    // 算出したビュー行列を取得する関数
-    // 戻り値: ビュー変換行列
+    /// @brief 現在のカメラ姿勢からビュー変換行列を生成して返す
     DirectX::SimpleMath::Matrix GetViewMatrix() const
     {
         return DirectX::SimpleMath::Matrix::CreateLookAt(m_eye, m_target, DirectX::SimpleMath::Vector3::Up);
     }
 
-    // 画面のアスペクト比に応じた透視投影（Perspective）プロジェクション行列を算出して取得する関数
-    // 引数 aspectRatio: 画面のアスペクト比（幅 / 高さ）
-    // 戻り値: プロジェクション変換行列
+    /// @brief アスペクト比に応じた透視投影プロジェクション行列を生成して返す
+    /// @param aspectRatio 画面のアスペクト比（幅 / 高さ）
     DirectX::SimpleMath::Matrix GetProjectionMatrix(float aspectRatio) const
     {
         return DirectX::SimpleMath::Matrix::CreatePerspectiveFieldOfView(
@@ -145,21 +150,20 @@ public:
     }
 
 private:
-    // 現在のピッチ角・距離・注視点からカメラのワールド座標（m_eye）を再計算するヘルパー関数
+    /// @brief 現在のピッチ角・距離・注視点からカメラのワールド座標（m_eye）を再計算する
     void UpdateEyePosition()
     {
-        const float pitchRad = DirectX::XMConvertToRadians(m_pitch);
+        const float pitchRadians = DirectX::XMConvertToRadians(m_pitch);
         m_eye.x = m_target.x;
-        m_eye.y = m_target.y + m_distance * std::sin(pitchRad);
-        m_eye.z = m_target.z - m_distance * std::cos(pitchRad);
+        m_eye.y = m_target.y + m_distance * std::sin(pitchRadians);
+        m_eye.z = m_target.z - m_distance * std::cos(pitchRadians);
     }
 
 private:
     DirectX::SimpleMath::Vector3 m_eye = {CameraControllerConstants::DEFAULT_EYE_X,
                                           CameraControllerConstants::DEFAULT_EYE_Y,
                                           CameraControllerConstants::DEFAULT_EYE_Z}; // カメラのワールド空間座標位置
-
-    DirectX::SimpleMath::Vector3 m_target = {0.0f, 0.0f, 0.0f}; // カメラが注視するターゲット座標
+    DirectX::SimpleMath::Vector3 m_target = {0.0f, 0.0f, 0.0f};                      // カメラが注視するターゲット座標
 
     float m_pitch = CameraControllerConstants::DEFAULT_PITCH;       // カメラの見下ろし仰角（度）
     float m_distance = CameraControllerConstants::DEFAULT_DISTANCE; // 注視点からの距離

@@ -7,49 +7,53 @@
 #pragma execution_character_set("utf-8")
 
 #include "LobbyScene.h"
-#include "Network/NetworkPackets.h"
-#include "Framework/NetworkManager.h"
-#include "imgui.h"
-#include <cstring>
-#include <cctype>
 #include <algorithm>
+#include <cctype>
+#include <cstring>
+#include "Framework/NetworkManager.h"
+#include "Network/NetworkPackets.h"
+#include "imgui.h"
 
+// ============================================================================
+// ロビー画面定数・ImGuiスタイル定義
+// ============================================================================
 namespace
 {
-    constexpr const char* SERVER_IP = "129.225.179.35";
-    constexpr uint16_t SERVER_PORT = 46860;
-    constexpr size_t PASSWORD_DIGIT_LENGTH = 3;
+    constexpr const char* SERVER_IP = "129.225.179.35"; // 接続先マッチングサーバーIP
+    constexpr uint16_t SERVER_PORT = 46860;             // 接続先マッチングサーバーポート番号
+    constexpr size_t PASSWORD_DIGIT_LENGTH = 3;         // プライベート部屋のパスワード桁数
 
-    constexpr int GAME_MODE_ORIGINAL = 0;
-    constexpr int GAME_MODE_ADVANCE = 1;
-    constexpr int PRIVACY_PUBLIC = 0;
-    constexpr int PRIVACY_PRIVATE = 1;
+    constexpr int GAME_MODE_ORIGINAL = 0; // オリジナルモード識別値
+    constexpr int GAME_MODE_ADVANCE = 1;  // アドバンスモード識別値
+    constexpr int PRIVACY_PUBLIC = 0;     // フリー公開区分
+    constexpr int PRIVACY_PRIVATE = 1;    // プライベート公開区分
 
-    constexpr const char* CMD_GOTO_SEARCH = "GOTO_SEARCH";
-    constexpr const char* CMD_GOTO_TITLE = "GOTO_TITLE";
+    constexpr const char* CMD_GOTO_SEARCH = "GOTO_SEARCH"; // マルチサーチ遷移要求コマンド
+    constexpr const char* CMD_GOTO_TITLE = "GOTO_TITLE";   // タイトル遷移要求コマンド
 
     // ImGuiスタイル・レイアウト定数
-    constexpr float STYLE_FRAME_ROUNDING = 6.0f;
-    constexpr float STYLE_WINDOW_PADDING = 24.0f;
-    constexpr float STYLE_ITEM_SPACING = 12.0f;
-    constexpr float PANEL_MAX_WIDTH = 680.0f;
-    constexpr float PANEL_MAX_HEIGHT = 520.0f;
-    constexpr float PANEL_SCREEN_MARGIN = 60.0f;
-    constexpr float HALF_SCALE = 0.5f;
-    constexpr float TITLE_FONT_SCALE = 1.25f;
-    constexpr float NORMAL_FONT_SCALE = 1.0f;
-    constexpr float INDENT_WIDTH = 24.0f;
-    constexpr float PASSWORD_INPUT_WIDTH = 160.0f;
+    constexpr float STYLE_FRAME_ROUNDING = 6.0f;   // ボタン・入力欄の角丸半径（px）
+    constexpr float STYLE_WINDOW_PADDING = 24.0f;  // ウィンドウ内側余白（px）
+    constexpr float STYLE_ITEM_SPACING = 12.0f;    // UI要素間隔（px）
+    constexpr float PANEL_MAX_WIDTH = 680.0f;      // 中央カード最大幅（px）
+    constexpr float PANEL_MAX_HEIGHT = 520.0f;     // 中央カード最大高さ（px）
+    constexpr float PANEL_SCREEN_MARGIN = 60.0f;   // 画面端からの最小余白（px）
+    constexpr float HALF_SCALE = 0.5f;             // 中央揃え算出係数
+    constexpr float TITLE_FONT_SCALE = 1.25f;      // タイトル文字倍率
+    constexpr float NORMAL_FONT_SCALE = 1.0f;      // 通常文字倍率
+    constexpr float INDENT_WIDTH = 24.0f;          // インデント幅（px）
+    constexpr float PASSWORD_INPUT_WIDTH = 160.0f; // パスワード入力欄幅（px）
 
-    constexpr float BTN_HEIGHT_CONNECT = 48.0f;
-    constexpr float BTN_HEIGHT_TITLE = 40.0f;
-    constexpr float BTN_HEIGHT_ACTION = 56.0f;
-    constexpr float BTN_HEIGHT_DISCONNECT = 38.0f;
-    constexpr float BTN_HEIGHT_CREATE = 48.0f;
-    constexpr float BTN_WIDTH_BACK = 140.0f;
-    constexpr float BTN_HEIGHT_BACK = 36.0f;
-    constexpr float BTN_HEIGHT_CANCEL_ROOM = 42.0f;
+    constexpr float BTN_HEIGHT_CONNECT = 48.0f;     // 接続ボタン高さ（px）
+    constexpr float BTN_HEIGHT_TITLE = 40.0f;       // タイトルへ戻るボタン高さ（px）
+    constexpr float BTN_HEIGHT_ACTION = 56.0f;      // 行動選択ボタン高さ（px）
+    constexpr float BTN_HEIGHT_DISCONNECT = 38.0f;  // 切断ボタン高さ（px）
+    constexpr float BTN_HEIGHT_CREATE = 48.0f;      // ルーム作成ボタン高さ（px）
+    constexpr float BTN_WIDTH_BACK = 140.0f;        // 戻るボタン幅（px）
+    constexpr float BTN_HEIGHT_BACK = 36.0f;        // 戻るボタン高さ（px）
+    constexpr float BTN_HEIGHT_CANCEL_ROOM = 42.0f; // 解散ボタン高さ（px）
 
+    // カラー定義
     const ImVec4 COL_WINDOW_BG(0.05f, 0.08f, 0.14f, 0.90f);
     const ImVec4 COL_CHILD_BG(0.08f, 0.13f, 0.22f, 0.85f);
     const ImVec4 COL_BUTTON(0.18f, 0.42f, 0.72f, 0.95f);
@@ -61,6 +65,7 @@ namespace
     const ImVec4 COL_PRIVATE_TEXT(1.00f, 0.85f, 0.30f, 1.00f);
     const ImVec4 COL_WAITING_TEXT(1.00f, 0.90f, 0.40f, 1.00f);
 
+    // 入力文字列が半角数字3桁であるかを検証する
     bool IsValid3DigitPassword(const char* pw)
     {
         if (std::strlen(pw) != PASSWORD_DIGIT_LENGTH)
@@ -295,10 +300,8 @@ void LobbyScene::RenderCreateRoomSetupStep(GameContext& gameContext)
     ImGui::Spacing();
 
     ImGui::Text(reinterpret_cast<const char*>(u8"◆ 遊ぶゲームモードを選択:"));
-    ImGui::RadioButton(reinterpret_cast<const char*>(u8"オリジナルモード（クラシックルール）"), &m_selectedGameMode,
-                       GAME_MODE_ORIGINAL);
-    ImGui::RadioButton(reinterpret_cast<const char*>(u8"アドバンスモード（スキルカードあり）"), &m_selectedGameMode,
-                       GAME_MODE_ADVANCE);
+    ImGui::RadioButton(reinterpret_cast<const char*>(u8"オリジナルモード"), &m_selectedGameMode, GAME_MODE_ORIGINAL);
+    ImGui::RadioButton(reinterpret_cast<const char*>(u8"アドバンスモード"), &m_selectedGameMode, GAME_MODE_ADVANCE);
 
     ImGui::Spacing();
     ImGui::Separator();

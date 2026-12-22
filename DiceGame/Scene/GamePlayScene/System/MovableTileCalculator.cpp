@@ -5,13 +5,16 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "MovableTileCalculator.h"
-#include "DiceBattleGame.h"
-#include "Dice/Dice.h"
-#include <queue>
-#include <map>
-#include <utility>
 #include <algorithm>
+#include <map>
+#include <queue>
+#include <utility>
+#include "Dice/Dice.h"
+#include "DiceBattleGame.h"
 
+// ============================================================================
+// 移動範囲計算定数・探索ヘルパー
+// ============================================================================
 namespace
 {
     constexpr int BASE_KING_ALLOWED_ROWS = 2; // 王の初期移動可能行数
@@ -28,7 +31,7 @@ namespace
         int distance = 0;                                                                // 開始マスからの歩数距離
     };
 
-    // 1マス移動方向（dx, dy）に応じたサイコロの90度回転クォータニオンを適用する関数
+    // 1マス移動方向（dx, dy）に応じたサイコロの90度回転クォータニオンを適用する
     DirectX::SimpleMath::Quaternion ApplyRollRotation(const DirectX::SimpleMath::Quaternion& currentRot, int dx, int dy)
     {
         DirectX::SimpleMath::Quaternion deltaRot = DirectX::SimpleMath::Quaternion::Identity;
@@ -59,7 +62,7 @@ namespace
         return nextRot;
     }
 
-    // 回転姿勢から上面の出目（1〜6）を取得する関数
+    // 回転姿勢から上面の出目（1〜6）を取得する
     int GetPredictedTopFace(const BoardPiece& piece, const DirectX::SimpleMath::Quaternion& rot,
                             const DiceBattleGame& gameLogic)
     {
@@ -77,6 +80,7 @@ std::vector<MovableTileInfo> MovableTileCalculator::CalculateKingMovableTiles(in
 {
     std::vector<MovableTileInfo> movableTiles = {};
 
+    // 撃破された駒数に応じて王の前進可能行数が1行ずつ解放される
     int destroyedCount = 0;
     for (const auto& p : gameLogic.GetPieces())
     {
@@ -159,6 +163,7 @@ std::vector<MovableTileInfo> MovableTileCalculator::CalculatePawnMovableTiles(in
             const std::pair<int, int> key = {curr.x, curr.y};
             if (reachedTiles.find(key) == reachedTiles.end())
             {
+                // 2歩以上先は経路によって出目が変わり得るため、1歩目の隣接マスのみ確定予測出目を表示する
                 const int faceToDisplay =
                     (curr.distance == 1) ? GetPredictedTopFace(pawnPiece, curr.rot, gameLogic) : NO_FACE_DISPLAY;
                 reachedTiles[key] = {curr.x, curr.y, faceToDisplay};
@@ -196,6 +201,7 @@ std::vector<MovableTileInfo> MovableTileCalculator::CalculatePawnMovableTiles(in
 
             const DirectX::SimpleMath::Quaternion nextRot = ApplyRollRotation(curr.rot, DIR_X[i], DIR_Y[i]);
 
+            // 敵駒マスには進入できるが、その奥へは通り抜けられないため探索キューには積まない
             if (targetPiece && targetPiece->owner != pawnPiece.owner)
             {
                 const int faceToDisplay =
@@ -221,7 +227,6 @@ std::vector<MovableTileInfo> MovableTileCalculator::CalculatePawnMovableTiles(in
     return movableTiles;
 }
 
-// 移動可能マスおよび出目探索計算の実行
 std::vector<MovableTileInfo> MovableTileCalculator::Calculate(int selectedX, int selectedY, int remainingSteps,
                                                               bool isWaitingForRoll, const DiceBattleGame& gameLogic)
 {

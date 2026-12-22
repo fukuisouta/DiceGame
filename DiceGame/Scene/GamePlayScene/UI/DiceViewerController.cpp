@@ -5,30 +5,31 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "DiceViewerController.h"
-#include "GamePlayUIController.h"
 #include "Dice/Dice.h"
+#include "GamePlayUIController.h"
 #include "ImaseLib/DebugRenderer.h"
 
+// ============================================================================
 // ビューワーコントローラー描画スタイル定数定義
+// ============================================================================
 namespace ViewerControllerStyleConstants
 {
-    constexpr float RESET_BTN_OFFSET_RIGHT = 270.0f; // リセットボタン右位置オフセット
-    constexpr float RESET_BTN_WIDTH = 120.0f;        // リセットボタン幅
-    constexpr float CLOSE_BTN_OFFSET_RIGHT = 130.0f; // 閉じるボタン右位置オフセット
-    constexpr float CLOSE_BTN_WIDTH = 120.0f;        // 閉じるボタン幅
-    constexpr float BTN_TOP_Y = 30.0f;               // ボタンTop位置
-    constexpr float BTN_BOTTOM_Y = 70.0f;            // ボタンBottom位置
+    constexpr float RESET_BTN_OFFSET_RIGHT = 270.0f; // リセットボタン右端オフセット（px）
+    constexpr float RESET_BTN_WIDTH = 120.0f;        // リセットボタン幅（px）
+    constexpr float CLOSE_BTN_OFFSET_RIGHT = 130.0f; // 閉じるボタン右端オフセット（px）
+    constexpr float CLOSE_BTN_WIDTH = 120.0f;        // 閉じるボタン幅（px）
+    constexpr float BTN_TOP_Y = 30.0f;               // ボタン上端Y座標（px）
+    constexpr float BTN_BOTTOM_Y = 70.0f;            // ボタン下端Y座標（px）
 
-    constexpr float TITLE_TEXT_POS_X = 30.0f;         // タイトルテキストX座標
-    constexpr float TITLE_TEXT_POS_Y = 30.0f;         // タイトルテキストY座標
-    constexpr float HELP_TEXT_POS_X = 30.0f;          // 操作説明テキストX座標
-    constexpr float HELP_TEXT_POS_Y = 60.0f;          // 操作説明テキストY座標
-    constexpr float RESET_TEXT_OFFSET_RIGHT = 250.0f; // リセットラベル右端オフセット
-    constexpr float CLOSE_TEXT_OFFSET_RIGHT = 100.0f; // 閉じるラベル右端オフセット
-    constexpr float BTN_TEXT_POS_Y = 40.0f;           // ボタンラベルY座標
+    constexpr float TITLE_TEXT_POS_X = 30.0f;         // タイトルテキストX座標（px）
+    constexpr float TITLE_TEXT_POS_Y = 30.0f;         // タイトルテキストY座標（px）
+    constexpr float HELP_TEXT_POS_X = 30.0f;          // 操作説明テキストX座標（px）
+    constexpr float HELP_TEXT_POS_Y = 60.0f;          // 操作説明テキストY座標（px）
+    constexpr float RESET_TEXT_OFFSET_RIGHT = 250.0f; // リセットラベル右端オフセット（px）
+    constexpr float CLOSE_TEXT_OFFSET_RIGHT = 100.0f; // 閉じるラベル右端オフセット（px）
+    constexpr float BTN_TEXT_POS_Y = 40.0f;           // ボタンラベルY座標（px）
 }
 
-// 初期化処理
 void DiceViewerController::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, float aspectRatio)
 {
     m_diceViewer.Initialize(aspectRatio);
@@ -45,7 +46,6 @@ void DiceViewerController::Initialize(ID3D11Device* device, ID3D11DeviceContext*
                               m_colorInputLayout.ReleaseAndGetAddressOf());
 }
 
-// 画面を開く
 void DiceViewerController::Open(Dice* targetDice)
 {
     m_diceViewer.Open();
@@ -59,7 +59,6 @@ void DiceViewerController::Open(Dice* targetDice)
     }
 }
 
-// 入力およびボタン操作更新
 bool DiceViewerController::Update(float dt, const DirectX::Mouse::State& mouseState,
                                   const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
@@ -204,7 +203,6 @@ void DiceViewerController::RenderTargetDice(ID3D11DeviceContext* context, Direct
     targetDice->Render(context, states, viewerWorld, viewerView, viewerProj);
 }
 
-// 描画処理
 void DiceViewerController::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                   Imase::DebugRenderer& debugRenderer, const GamePlayUIController& uiController,
                                   Dice* targetDice, float screenWidth, float screenHeight)

@@ -6,47 +6,53 @@
 #pragma once
 
 #include <SimpleMath.h>
-#include "ImaseLib/SceneManager.h"
-#include "GameContext.h"
 #include "../SceneId.h"
-#include "GridField.h"
 #include "DiceBattleGame.h"
-#include "EditorContext.h"
 #include "EditorCameraController.h"
+#include "EditorContext.h"
+#include "EditorGuiPanel.h"
 #include "EditorObjectManager.h"
 #include "EditorSceneRenderer.h"
-#include "EditorGuiPanel.h"
+#include "GameContext.h"
+#include "GridField.h"
+#include "ImaseLib/SceneManager.h"
 
-// エディタシーン固有定数定義
+// ============================================================================
+// エディタシーン固有定数
+// ============================================================================
 namespace EditorSceneConstants
 {
-    constexpr float MIN_VIEWPORT_WIDTH = 1.0f; // ビューポート最小保証幅（ゼロ除算防止用）
+    constexpr float MIN_VIEWPORT_WIDTH = 1.0f; // ビューポート最小保証幅（アスペクト比計算のゼロ除算防止）
 }
 
+// ============================================================================
 // エディタシーン統括クラス
+// カメラ・オブジェクト管理・レンダラー・ImGuiパネルを接続して1つの編集画面を構成する
+// ============================================================================
 class EditorScene : public Imase::SceneBase<SceneId, GameContext>
 {
 public:
     EditorScene() = default;
     ~EditorScene() override = default;
 
-    // シーン開始時の各システム・エディタコンポーネント初期化を行う関数
+    /// @brief シーン開始時の盤面・レンダラー・初期JSONデータの読み込みを行う
     void OnEnter(GameContext& gameContext) override;
 
-    // 毎フレームのシミュレーション・入力・カメラ・選択更新を行う関数
+    /// @brief 毎フレームのシミュレーション・D&D取り込み・カメラ・選択更新を行う
     void Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext) override;
 
-    // ビューポート3D/2D描画およびImGuiパネル描画を行う関数
+    /// @brief メインビューポートの3D/2D描画およびImGuiパネル描画を行う
     void Render(GameContext& gameContext) override;
 
-    // ウィンドウへドラッグ＆ドロップされたファイルの読み込み処理を行う関数
+    /// @brief ウィンドウへドラッグ＆ドロップされたファイルの読み込み処理を委譲する
     void OnFileDropped(GameContext& gameContext, const std::wstring& fullPath) override;
 
 private:
-    // プレビュー中のプレイシーン遷移リクエストを処理する関数
+    /// @brief プレビュー中のStart押下によるプレイシーン遷移リクエストを処理する
+    /// @return 遷移リクエストを発行した場合 true
     bool HandleSceneTransition(Imase::ISceneController<SceneId>& sceneController, const GameContext& gameContext) const;
 
-    // 右側UIパネルを除いたメインビューポートの幅・高さを算出するヘルパー
+    /// @brief 右側サイドパネルを除いたメインビューポートの幅・高さを算出する
     DirectX::SimpleMath::Vector2 CalculateViewportSize() const;
 
 private:
