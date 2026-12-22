@@ -36,12 +36,18 @@ public:
 
 private:
     // 頂点バッファ・インデックスバッファ・定数バッファを生成するヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ
+    // 戻り値: 全バッファ生成成功時 true
     bool CreateBuffers(ID3D11Device* device);
 
     // 頂点シェーダー・ピクセルシェーダー・入力レイアウトを生成するヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ
+    // 戻り値: シェーダーコンパイルおよび入力レイアウト生成成功時 true
     bool CreateShadersAndLayout(ID3D11Device* device);
 
     // キューブマップテクスチャおよびサンプラー・深度・ラスタライザーステートを生成するヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ, cubeMapTexturePath: キューブマップDDSファイルパス
+    // 戻り値: テクスチャおよび各ステート生成成功時 true
     bool CreateTextureAndStates(ID3D11Device* device, const wchar_t* cubeMapTexturePath);
 
 private:

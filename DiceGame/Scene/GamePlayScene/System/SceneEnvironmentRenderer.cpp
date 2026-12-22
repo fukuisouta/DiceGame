@@ -20,19 +20,16 @@ namespace
     constexpr float PRIMITIVE_CUBE_SIZE = 1.0f;                   // プリミティブキューブの一辺サイズ
 }
 
-void SceneEnvironmentRenderer::Clear()
-{
-    m_loadedObjects.clear();
-}
-
+// タグ文字列を小文字へ正規化し、カメラ配置マーカー（"camera"）であるかを判定する
 bool SceneEnvironmentRenderer::IsCameraTag(const std::string& tag)
 {
-    std::string tagLower = tag;
-    std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(),
+    std::string lower = tag;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return (tagLower == TAG_CAMERA_LOWER);
+    return (lower == TAG_CAMERA_LOWER);
 }
 
+// 1件の配置エントリからプリミティブまたはCMOモデルを生成し、カメラタグ時はUIボタン座標を同期する
 void SceneEnvironmentRenderer::CreatePlacedObject(ID3D11Device* device, ID3D11DeviceContext* context,
                                                   DirectX::EffectFactory& fx, const SceneObjectEntry& objData,
                                                   GamePlayUIController& uiController, float orthoWidth,
@@ -61,8 +58,7 @@ void SceneEnvironmentRenderer::CreatePlacedObject(ID3D11Device* device, ID3D11De
     const std::wstring fullPath = std::wstring(MODEL_DIR) + L"/" + modelNameWide;
     try
     {
-        std::unique_ptr<DirectX::Model> loadedModel = DirectX::Model::CreateFromCMO(device, fullPath.c_str(), fx);
-        if (loadedModel)
+        if (auto loadedModel = DirectX::Model::CreateFromCMO(device, fullPath.c_str(), fx))
         {
             obj.model = std::move(loadedModel);
             m_loadedObjects.push_back(std::move(obj));
@@ -73,23 +69,23 @@ void SceneEnvironmentRenderer::CreatePlacedObject(ID3D11Device* device, ID3D11De
     }
 }
 
+// スケール → X/Y/Zオイラー回転 → 平行移動の順でワールド変換行列を合成する
 DirectX::SimpleMath::Matrix SceneEnvironmentRenderer::CalcObjectWorldMatrix(const PlacedObject& obj)
 {
-    return DirectX::SimpleMath::Matrix::CreateScale(obj.scale) *
-           DirectX::SimpleMath::Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
-           DirectX::SimpleMath::Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
-           DirectX::SimpleMath::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
-           DirectX::SimpleMath::Matrix::CreateTranslation(obj.position);
+    using namespace DirectX::SimpleMath;
+    return Matrix::CreateScale(obj.scale) * Matrix::CreateRotationX(DirectX::XMConvertToRadians(obj.rotation.x)) *
+           Matrix::CreateRotationY(DirectX::XMConvertToRadians(obj.rotation.y)) *
+           Matrix::CreateRotationZ(DirectX::XMConvertToRadians(obj.rotation.z)) *
+           Matrix::CreateTranslation(obj.position);
 }
 
+// 指定JSONファイルから背景シーン配置を読み込み、プレイヤータグ以外の全3Dオブジェクトを構築する
 void SceneEnvironmentRenderer::LoadFromJson(GameContext& gameContext, const std::string& filePath,
                                             GamePlayUIController& uiController)
 {
-    SceneData loadedData = {};
+    SceneData loadedData;
     if (!SceneSerializer::LoadFromJson(filePath, loadedData))
-    {
         return;
-    }
 
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
     ID3D11DeviceContext* context = gameContext.deviceResources.GetD3DDeviceContext();
@@ -101,35 +97,29 @@ void SceneEnvironmentRenderer::LoadFromJson(GameContext& gameContext, const std:
     const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
-    const float orthoHeight = BASE_ORTHO_HEIGHT;
-    const float orthoWidth = orthoHeight * (screenWidth / screenHeight);
+    const float orthoWidth = BASE_ORTHO_HEIGHT * (screenWidth / screenHeight);
 
     for (const auto& objData : loadedData.objects)
     {
-        if (objData.tag == TAG_PLAYER)
+        if (objData.tag != TAG_PLAYER)
         {
-            continue;
+            CreatePlacedObject(device, context, fx, objData, uiController, orthoWidth, BASE_ORTHO_HEIGHT, screenWidth,
+                               screenHeight);
         }
-
-        CreatePlacedObject(device, context, fx, objData, uiController, orthoWidth, orthoHeight, screenWidth,
-                           screenHeight);
     }
 }
 
+// 構築済みの全背景モデルおよびプリミティブを3D空間に描画する
 void SceneEnvironmentRenderer::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                       const DirectX::SimpleMath::Matrix& view,
                                       const DirectX::SimpleMath::Matrix& proj) const
 {
     for (const auto& obj : m_loadedObjects)
     {
-        const DirectX::SimpleMath::Matrix world = CalcObjectWorldMatrix(obj);
+        const auto world = CalcObjectWorldMatrix(obj);
         if (obj.model)
-        {
             obj.model->Draw(context, states, world, view, proj);
-        }
         else if (obj.primitive)
-        {
             obj.primitive->Draw(world, view, proj, DirectX::Colors::White);
-        }
     }
 }

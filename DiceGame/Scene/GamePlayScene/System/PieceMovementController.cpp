@@ -9,153 +9,128 @@
 #include "GamePlayUIController.h"
 #include "GameContext.h"
 #include "GamePlaySceneBase.h"
+#include <algorithm>
 
-// 移動制御スタイル定数定義
 namespace MovementStyleConstants
 {
     constexpr float SHIELD_NOTICE_DURATION = 1.2f; // 守護発動時メッセージの表示時間（秒）
-    constexpr int DIRECTION_FORWARD = 1;           // 通常進行方向
-    constexpr int DIRECTION_BACKWARD = -1;         // 反転進行方向
 }
 
-// 選択状態のリセット
+// 選択座標・カーソル座標およびターン内移動済みフラグを初期状態へリセットする
 void PieceMovementController::Reset()
 {
     m_hasMovedThisTurn = false;
-    m_selectedX = MovementConstants::UNSELECTED_INDEX;
-    m_selectedY = MovementConstants::UNSELECTED_INDEX;
-    m_cursorX = MovementConstants::UNSELECTED_INDEX;
-    m_cursorY = MovementConstants::UNSELECTED_INDEX;
+    m_selectedX = m_selectedY = m_cursorX = m_cursorY = MovementConstants::UNSELECTED_INDEX;
 }
 
-// 移動可能タイルの取得
+// 現在選択中コマの種別と残り歩数から移動可能マス一覧を算出して返す
 std::vector<MovableTileInfo> PieceMovementController::GetMovableTiles(const DiceBattleGame& gameLogic) const
 {
     return MovableTileCalculator::Calculate(m_selectedX, m_selectedY, gameLogic.GetRemainingSteps(),
                                             gameLogic.IsWaitingForRoll(), gameLogic);
 }
 
+// 指定座標(targetX, targetY)が現在の移動可能マス一覧に含まれているかを判定する
 bool PieceMovementController::IsTileMovable(int targetX, int targetY, const DiceBattleGame& gameLogic) const
 {
-    const std::vector<MovableTileInfo> validTiles = GetMovableTiles(gameLogic);
-    for (const auto& tile : validTiles)
-    {
-        if (tile.gridX == targetX && tile.gridY == targetY)
-        {
-            return true;
-        }
-    }
-    return false;
+    const auto validTiles = GetMovableTiles(gameLogic);
+    return std::any_of(validTiles.begin(), validTiles.end(),
+                       [targetX, targetY](const auto& t) { return t.gridX == targetX && t.gridY == targetY; });
 }
 
+// 相手の「守護」状態により攻撃が防がれた際、残り歩数を1消費して通知バナーとログを生成する
 void PieceMovementController::HandleShieldBlock(DiceBattleGame& gameLogic, GameLogManager& logManager,
                                                 std::wstring& outNoticeText, float& outNoticeTimer) const
 {
-    const int remaining = gameLogic.GetRemainingSteps() - 1;
-    if (remaining <= 0)
-    {
-        gameLogic.SetRemainingSteps(0);
+    const int remaining = (std::max)(0, gameLogic.GetRemainingSteps() - 1);
+    gameLogic.SetRemainingSteps(remaining);
+    if (remaining == 0)
         gameLogic.ForceEndTurn();
-    }
-    else
-    {
-        gameLogic.SetRemainingSteps(remaining);
-    }
 
     outNoticeText = L"相手の「守護」により防がれた";
     outNoticeTimer = MovementStyleConstants::SHIELD_NOTICE_DURATION;
     logManager.AddLog(outNoticeText);
 }
 
+// 移動・撃破・返り討ちの結果を判別し、自他視点に応じた日本語行動ログを出力する
 void PieceMovementController::LogMoveResult(int fromX, int fromY, int toX, int toY, PlayerType currentTurn,
                                             bool hadEnemyAtTarget, bool atkIsKing, bool defIsKing, int atkFace,
                                             int defFace, const DiceBattleGame& gameLogic, GameLogManager& logManager,
                                             const GameContext* gameContext) const
 {
     const bool isPlayer2 =
-        (gameContext && gameContext->networkManager.IsConnected() &&
-         gameContext->networkManager.GetAssignedPlayerType() == MovementConstants::PLAYER_ROLE_GUEST);
+        gameContext && gameContext->networkManager.IsConnected() &&
+        (gameContext->networkManager.GetAssignedPlayerType() == MovementConstants::PLAYER_ROLE_GUEST);
     const PlayerType myPlayerType = isPlayer2 ? PlayerType::Player2 : PlayerType::Player1;
+    const bool isMyAction = (currentTurn == myPlayerType);
 
-    const wchar_t* actor = (currentTurn == myPlayerType) ? L"あなた" : L"あいて";
-    const wchar_t* targetName = (currentTurn == myPlayerType) ? L"あいて" : L"あなた";
+    const wchar_t* actor = isMyAction ? L"あなた" : L"あいて";
+    const wchar_t* targetName = isMyAction ? L"あいて" : L"あなた";
 
-    // 移動後のコマを取得（転がって出目が変わる場合に対応。返り討ち時はnullptrになる）
+    // 移動後に転がって出目が変わる場合に対応（返り討ち消滅時は移動前の出目を使用）
     const BoardPiece* movedPieceAfter = gameLogic.GetPieceAt(toX, toY);
     const int afterFace = movedPieceAfter ? gameLogic.GetPieceTopFace(movedPieceAfter) : atkFace;
 
     const std::wstring atkLabel = atkIsKing ? L"王" : (L"コマ[" + std::to_wstring(afterFace) + L"]");
     const std::wstring defLabel = defIsKing ? L"王" : (L"コマ[" + std::to_wstring(defFace) + L"]");
-    const int remainingSteps = gameLogic.GetRemainingSteps();
 
-    if (hadEnemyAtTarget)
+    if (!hadEnemyAtTarget)
     {
-        if (movedPieceAfter != nullptr && movedPieceAfter->owner == currentTurn)
-        {
-            logManager.AddLogFormat(L"%sの%sが (%d,%d)→(%d,%d) で%sの%sを撃破！", actor, atkLabel.c_str(), fromX, fromY,
-                                    toX, toY, targetName, defLabel.c_str());
-        }
-        else
-        {
-            logManager.AddLogFormat(L"%sの%sが (%d,%d)→(%d,%d) で%sの%sに返り討ちに遭った！", actor, atkLabel.c_str(),
-                                    fromX, fromY, toX, toY, targetName, defLabel.c_str());
-        }
+        logManager.AddLogFormat(L"%sが%sを (%d,%d) → (%d,%d) へ移動（残り%d歩）", actor, atkLabel.c_str(), fromX, fromY,
+                                toX, toY, gameLogic.GetRemainingSteps());
+    }
+    else if (movedPieceAfter && movedPieceAfter->owner == currentTurn)
+    {
+        logManager.AddLogFormat(L"%sの%sが (%d,%d)→(%d,%d) で%sの%sを撃破！", actor, atkLabel.c_str(), fromX, fromY,
+                                toX, toY, targetName, defLabel.c_str());
     }
     else
     {
-        logManager.AddLogFormat(L"%sが%sを (%d,%d) → (%d,%d) へ移動（残り%d歩）", actor, atkLabel.c_str(), fromX, fromY,
-                                toX, toY, remainingSteps);
+        logManager.AddLogFormat(L"%sの%sが (%d,%d)→(%d,%d) で%sの%sに返り討ちに遭った！", actor, atkLabel.c_str(),
+                                fromX, fromY, toX, toY, targetName, defLabel.c_str());
     }
 }
 
-// 移動処理の実行
+// 守護ブロック判定・盤面移動実行・選択座標更新・行動ログ出力・通信送信を一連で実行する
 bool PieceMovementController::ExecuteMove(int fromX, int fromY, int toX, int toY, bool isNetworkReceived,
                                           DiceBattleGame& gameLogic, GameLogManager& logManager,
                                           GameContext* gameContext, std::wstring& outNoticeText, float& outNoticeTimer)
 {
     const PlayerType currentTurn = gameLogic.GetCurrentTurn();
+    const BoardPiece* attacker = gameLogic.GetPieceAt(fromX, fromY);
+    const BoardPiece* target = gameLogic.GetPieceAt(toX, toY);
 
-    const BoardPiece* attackerPiece = gameLogic.GetPieceAt(fromX, fromY);
-    const BoardPiece* targetPiece = gameLogic.GetPieceAt(toX, toY);
+    const int atkFace = gameLogic.GetPieceTopFace(attacker);
+    const int defFace = gameLogic.GetPieceTopFace(target);
+    const bool atkIsKing = (attacker && attacker->type == PieceType::King);
+    const bool defIsKing = (target && target->type == PieceType::King);
+    const bool hadEnemyAtTarget = (target && target->owner != currentTurn);
 
-    const int atkFace = gameLogic.GetPieceTopFace(attackerPiece);
-    const int defFace = gameLogic.GetPieceTopFace(targetPiece);
-    const bool atkIsKing = (attackerPiece && attackerPiece->type == PieceType::King);
-    const bool defIsKing = (targetPiece && targetPiece->type == PieceType::King);
-
-    const bool hadEnemyAtTarget = (targetPiece != nullptr && targetPiece->owner != currentTurn);
-
-    if (hadEnemyAtTarget && gameLogic.IsPlayerShielded(targetPiece->owner))
+    if (hadEnemyAtTarget && gameLogic.IsPlayerShielded(target->owner))
     {
         HandleShieldBlock(gameLogic, logManager, outNoticeText, outNoticeTimer);
         return false;
     }
 
-    if (gameLogic.MovePiece(fromX, fromY, toX, toY))
+    if (!gameLogic.MovePiece(fromX, fromY, toX, toY))
+        return false;
+
+    if (!isNetworkReceived)
+        m_hasMovedThisTurn = true;
+    m_selectedX = m_cursorX = toX;
+    m_selectedY = m_cursorY = toY;
+
+    LogMoveResult(fromX, fromY, toX, toY, currentTurn, hadEnemyAtTarget, atkIsKing, defIsKing, atkFace, defFace,
+                  gameLogic, logManager, gameContext);
+
+    if (!isNetworkReceived && gameContext && gameContext->networkManager.IsConnected())
     {
-        if (!isNetworkReceived)
-        {
-            m_hasMovedThisTurn = true;
-        }
-        m_selectedX = toX;
-        m_selectedY = toY;
-        m_cursorX = toX;
-        m_cursorY = toY;
-
-        LogMoveResult(fromX, fromY, toX, toY, currentTurn, hadEnemyAtTarget, atkIsKing, defIsKing, atkFace, defFace,
-                      gameLogic, logManager, gameContext);
-
-        if (!isNetworkReceived && gameContext && gameContext->networkManager.IsConnected())
-        {
-            gameContext->networkManager.SendMovePiece(fromX, fromY, toX, toY);
-        }
-
-        return true;
+        gameContext->networkManager.SendMovePiece(fromX, fromY, toX, toY);
     }
-
-    return false;
+    return true;
 }
 
+// 自ターン中のクリック演出・ロールボタン押下・レイキャストによるホバーマス算出・モード別入力分岐を統括する
 void PieceMovementController::UpdateTurnInput(
     GameContext& gameContext, const DirectX::Mouse::State& mouseState,
     const DirectX::Mouse::ButtonStateTracker& mouseTracker, const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
@@ -171,42 +146,38 @@ void PieceMovementController::UpdateTurnInput(
         return;
     }
 
-    gameLogic.SetPlayerShield(myPlayerType, false);
-
     const bool isLeftPressed = (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED);
     const bool isOverHudBtn =
         logManager.IsButtonHovered() || uiController.IsDiceCheckBtnHovered() || uiController.IsCameraBtnHovered();
 
+    // HUDボタン以外のクリック時にマウス位置へクリックパーティクルを発生
     if (isLeftPressed && !isOverHudBtn)
     {
         particleManager.SpawnClickParticles(static_cast<float>(mouseState.x), static_cast<float>(mouseState.y),
                                             GamePlayBaseConstants::MOUSE_CLICK_PARTICLE_COUNT);
     }
 
-    const bool canRoll =
-        (!gameLogic.IsWaitingForRoll() && !gameLogic.IsGameOver() && !hasClickedRollThisTurn && !HasMovedThisTurn());
-
-    if (canRoll && (gameLogic.GetRemainingSteps() == 0) && uiController.IsRollButtonHovered() && isLeftPressed)
+    // ダイス未投擲状態かつロールボタン押下時にダイスロールを開始
+    const bool canRoll = !gameLogic.IsWaitingForRoll() && !gameLogic.IsGameOver() && !hasClickedRollThisTurn &&
+                         !HasMovedThisTurn() && (gameLogic.GetRemainingSteps() == 0);
+    if (canRoll && uiController.IsRollButtonHovered() && isLeftPressed)
     {
         hasClickedRollThisTurn = true;
         gameLogic.StartTurn();
         Reset();
     }
 
-    DirectX::SimpleMath::Vector3 rayOrigin = DirectX::SimpleMath::Vector3::Zero;
-    DirectX::SimpleMath::Vector3 rayDir = DirectX::SimpleMath::Vector3::Zero;
+    // スクリーン座標から盤面グリッド座標をレイキャスト判定
+    DirectX::SimpleMath::Vector3 rayOrigin, rayDir;
     cameraManager.ScreenPointToRay(mouseState.x, mouseState.y, screenWidth, screenHeight, rayOrigin, rayDir);
-
-    int hoveredGridX = MovementConstants::UNSELECTED_INDEX;
-    int hoveredGridY = MovementConstants::UNSELECTED_INDEX;
+    int hoveredGridX = MovementConstants::UNSELECTED_INDEX, hoveredGridY = MovementConstants::UNSELECTED_INDEX;
     field.RayToGrid(rayOrigin, rayDir, hoveredGridX, hoveredGridY);
 
+    // モード固有の対象選択中なら専用コールバックへ渡し、通常時ならコマ移動入力を更新
     if (isModeSelectingTarget)
     {
         if (isLeftPressed && !isOverHudBtn && onModeGridClicked)
-        {
             onModeGridClicked(hoveredGridX, hoveredGridY);
-        }
     }
     else if (!gameLogic.IsAnyPieceMoving() && !gameLogic.IsWaitingForRoll())
     {
@@ -217,6 +188,7 @@ void PieceMovementController::UpdateTurnInput(
     }
 }
 
+// 盤面クリック時に、自コマなら選択切替・移動可能マスなら直接移動（王のワープ等）を実行する
 void PieceMovementController::HandleBoardClick(int hoveredGridX, int hoveredGridY, PlayerType myPlayerType,
                                                DiceBattleGame& gameLogic, GameLogManager& logManager,
                                                GameContext* gameContext)
@@ -230,83 +202,53 @@ void PieceMovementController::HandleBoardClick(int hoveredGridX, int hoveredGrid
     const BoardPiece* piece = gameLogic.GetPieceAt(hoveredGridX, hoveredGridY);
     if (piece && piece->owner == myPlayerType)
     {
-        // 自分のコマをクリックした場合は選択対象を切り替え
-        m_cursorX = hoveredGridX;
-        m_cursorY = hoveredGridY;
-        m_selectedX = hoveredGridX;
-        m_selectedY = hoveredGridY;
+        m_cursorX = m_selectedX = hoveredGridX;
+        m_cursorY = m_selectedY = hoveredGridY;
     }
     else if (m_selectedX != MovementConstants::UNSELECTED_INDEX && IsTileMovable(hoveredGridX, hoveredGridY, gameLogic))
     {
-        // 空きマスまたは敵コマをクリックした場合、移動可能マスに含まれていれば移動実行（王のワープ等）
-        std::wstring noticeText = {};
+        std::wstring noticeText;
         float noticeTimer = 0.0f;
         ExecuteMove(m_selectedX, m_selectedY, hoveredGridX, hoveredGridY, false, gameLogic, logManager, gameContext,
                     noticeText, noticeTimer);
     }
 }
 
+// UI方向ボタンおよびWASD/矢印キーから、2P視点反転を考慮した盤面移動ベクトル(dx, dy)を算出する
 void PieceMovementController::GetDirectionalInput(const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                                   const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
                                                   const GamePlayUIController& uiController, bool isClient,
                                                   bool isCtrlPressed, int& outMoveDx, int& outMoveDy) const
 {
-    outMoveDx = 0;
-    outMoveDy = 0;
+    outMoveDx = outMoveDy = 0;
+    const int sign = isClient ? -1 : 1; // 2P(ゲスト)側はカメラが180度回転しているため方向符号を反転
 
     if (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED)
     {
         if (uiController.IsUpHovered())
-        {
-            outMoveDy =
-                isClient ? MovementStyleConstants::DIRECTION_FORWARD : MovementStyleConstants::DIRECTION_BACKWARD;
-        }
-        if (uiController.IsDownHovered())
-        {
-            outMoveDy =
-                isClient ? MovementStyleConstants::DIRECTION_BACKWARD : MovementStyleConstants::DIRECTION_FORWARD;
-        }
-        if (uiController.IsLeftHovered())
-        {
-            outMoveDx =
-                isClient ? MovementStyleConstants::DIRECTION_BACKWARD : MovementStyleConstants::DIRECTION_FORWARD;
-        }
-        if (uiController.IsRightHovered())
-        {
-            outMoveDx =
-                isClient ? MovementStyleConstants::DIRECTION_FORWARD : MovementStyleConstants::DIRECTION_BACKWARD;
-        }
+            outMoveDy = -1 * sign;
+        else if (uiController.IsDownHovered())
+            outMoveDy = 1 * sign;
+        else if (uiController.IsLeftHovered())
+            outMoveDx = 1 * sign;
+        else if (uiController.IsRightHovered())
+            outMoveDx = -1 * sign;
     }
 
     if (!isCtrlPressed && outMoveDx == 0 && outMoveDy == 0)
     {
-        if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Up) || kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::W))
-        {
-            outMoveDy =
-                isClient ? MovementStyleConstants::DIRECTION_FORWARD : MovementStyleConstants::DIRECTION_BACKWARD;
-        }
-        else if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Down) ||
-                 kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::S))
-        {
-            outMoveDy =
-                isClient ? MovementStyleConstants::DIRECTION_BACKWARD : MovementStyleConstants::DIRECTION_FORWARD;
-        }
-        else if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Left) ||
-                 kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::A))
-        {
-            outMoveDx =
-                isClient ? MovementStyleConstants::DIRECTION_BACKWARD : MovementStyleConstants::DIRECTION_FORWARD;
-        }
-        else if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Right) ||
-                 kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::D))
-        {
-            outMoveDx =
-                isClient ? MovementStyleConstants::DIRECTION_FORWARD : MovementStyleConstants::DIRECTION_BACKWARD;
-        }
+        using Keys = DirectX::Keyboard::Keys;
+        if (kbTracker.IsKeyPressed(Keys::Up) || kbTracker.IsKeyPressed(Keys::W))
+            outMoveDy = -1 * sign;
+        else if (kbTracker.IsKeyPressed(Keys::Down) || kbTracker.IsKeyPressed(Keys::S))
+            outMoveDy = 1 * sign;
+        else if (kbTracker.IsKeyPressed(Keys::Left) || kbTracker.IsKeyPressed(Keys::A))
+            outMoveDx = 1 * sign;
+        else if (kbTracker.IsKeyPressed(Keys::Right) || kbTracker.IsKeyPressed(Keys::D))
+            outMoveDx = -1 * sign;
     }
 }
-
-// フレーム入力更新
+// 盤面クリックおよび方向入力（ボタン/キーボード）によるコマ移動と選択解除（Esc/歩数切れ）を処理する
 void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
                                      const DirectX::Mouse::ButtonStateTracker& mouseTracker,
                                      const DirectX::Keyboard::KeyboardStateTracker& kbTracker,
@@ -318,19 +260,10 @@ void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
     (void)mouseState;
     (void)kbState;
 
-    // 自分の手番でない、またはコマ移動アニメ中・ダイス回転中は連打入力を完全に無視
-    if (gameLogic.GetCurrentTurn() != myPlayerType)
-    {
+    const bool canControl = (gameLogic.GetCurrentTurn() == myPlayerType) && !gameLogic.IsWaitingForRoll() &&
+                            (gameLogic.GetRemainingSteps() > 0) && !gameLogic.IsAnyPieceMoving();
+    if (!canControl || logManager.IsButtonHovered() || uiController.IsDiceCheckBtnHovered())
         return;
-    }
-
-    const bool canControlPiece =
-        !gameLogic.IsWaitingForRoll() && (gameLogic.GetRemainingSteps() > 0) && !gameLogic.IsAnyPieceMoving();
-
-    if (!canControlPiece || logManager.IsButtonHovered() || uiController.IsDiceCheckBtnHovered())
-    {
-        return;
-    }
 
     const bool isBoardClick = (mouseTracker.leftButton == DirectX::Mouse::ButtonStateTracker::PRESSED) &&
                               !uiController.IsRollButtonHovered() && !uiController.IsUpHovered() &&
@@ -341,26 +274,27 @@ void PieceMovementController::Update(const DirectX::Mouse::State& mouseState,
         HandleBoardClick(hoveredGridX, hoveredGridY, myPlayerType, gameLogic, logManager, gameContext);
     }
 
-    int moveDx = 0;
-    int moveDy = 0;
+    int moveDx = 0, moveDy = 0;
     GetDirectionalInput(mouseTracker, kbTracker, uiController, isClient, isCtrlPressed, moveDx, moveDy);
-
     if (m_selectedX != MovementConstants::UNSELECTED_INDEX && (moveDx != 0 || moveDy != 0))
     {
         const int targetX = m_selectedX + moveDx;
         const int targetY = m_selectedY + moveDy;
-
         if (IsTileMovable(targetX, targetY, gameLogic))
         {
-            std::wstring noticeText = {};
+            std::wstring noticeText;
             float noticeTimer = 0.0f;
             ExecuteMove(m_selectedX, m_selectedY, targetX, targetY, false, gameLogic, logManager, gameContext,
                         noticeText, noticeTimer);
         }
     }
 
-    if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Escape) || gameLogic.GetRemainingSteps() <= 0)
+ if (kbTracker.IsKeyPressed(DirectX::Keyboard::Keys::Escape))
     {
         Reset();
+    }
+    else if (gameLogic.GetRemainingSteps() <= 0)
+    {
+        m_selectedX = m_selectedY = m_cursorX = m_cursorY = MovementConstants::UNSELECTED_INDEX;
     }
 }

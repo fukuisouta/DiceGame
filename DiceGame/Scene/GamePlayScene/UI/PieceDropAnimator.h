@@ -45,17 +45,21 @@ public:
     ~PieceDropAnimator() = default;
 
     // 盤面の全生存コマを一括クリア＆登録する関数
+    // 引数 pieces: 盤面上の全コマリスト, dropHeight: 上空落下開始高度
     void RegisterPieces(const std::vector<BoardPiece>& pieces,
                         float dropHeight = DropAnimatorConstants::DEFAULT_DROP_HEIGHT);
 
     // アニメーション対象コマを追加登録する関数
+    // 引数 dice: 対象ダイスインスタンス, targetPos: 着地目標座標, dropHeight: 上空落下開始高度
     void AddPiece(std::shared_ptr<Dice> dice, const DirectX::SimpleMath::Vector3& targetPos,
                   float dropHeight = DropAnimatorConstants::DEFAULT_DROP_HEIGHT);
 
     // 毎フレームのアニメーション・位置・スピン回転を更新する関数
+    // 引数 dt: 前フレームからの経過時間（デルタタイム）
     void Update(float dt);
 
     // 全コマの落下アニメーションが完了したかを取得する関数
+    // 戻り値: 全コマが着地完了していれば true
     bool IsFinished() const;
 
     // アニメーション状態をクリアリセットする関数
@@ -63,6 +67,7 @@ public:
 
 private:
     // 単一コマのディレイ待機および落下イージング・回転アニメーションを更新するヘルパー関数
+    // 引数 piece: 更新対象のコマ落下状態参照, dt: デルタタイム
     static void UpdateSinglePiece(DropPieceState& piece, float dt);
 
 private:

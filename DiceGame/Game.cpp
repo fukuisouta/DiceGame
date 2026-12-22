@@ -15,6 +15,7 @@
 #include "OriginalGamePlayScene.h"
 #include "Scene/Lobby/LobbyScene.h"
 #include "Scene/Lobby/MultiSearchScene/MultiSearchScene.h"
+#include "Scene/TrailerIntroScene/TrailerIntroScene.h"
 
 extern void ExitGame() noexcept;
 
@@ -67,6 +68,7 @@ void Game::Initialize(HWND window, int width, int height)
     m_sceneManager.RegisterScene<AdvanceGamePlayScene>(SceneId::AdvanceGamePlayScene);
     m_sceneManager.RegisterScene<LobbyScene>(SceneId::LobbyScene);
     m_sceneManager.RegisterScene<MultiSearchScene>(SceneId::MultiSearchScene);
+    m_sceneManager.RegisterScene<TrailerIntroScene>(SceneId::TrailerIntroScene);
 
     m_gameContext.emplace(m_timer, *m_deviceResources, m_keyboardTracker, m_mouseButtonTracker, *m_states,
                           *m_debugRenderer, m_networkManager);

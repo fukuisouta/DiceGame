@@ -3,7 +3,7 @@
 ====================================================================
 
 ■ サーバー接続情報（ゲームクライアント設定用）
-・IPアドレス : 161.33.14.25
+・IPアドレス : 129.225.179.35（OCI 予約済みパブリックIP / 固定化済み）
 ・ポート番号 : 46860 (TCP)
 
 
@@ -11,10 +11,10 @@
 1. Windows のスタートメニューや検索バーから「PowerShell」または「ターミナル」を開く
 2. 以下のコマンドを貼り付けて Enter を押す
 
-ssh -i "$env:USERPROFILE\Downloads\ssh-key-2026-11-17.key" ubuntu@161.33.14.25
+ssh -i "C:\Users\it252185\Desktop\すてんな\ssh-key-2026-11-17.key" ubuntu@129.225.179.35
 
 ※プロンプトが「ubuntu@dice-battle-server:~$」に変わればログイン完了。
-※「Downloads」フォルダ内の鍵ファイル（ssh-key-2026-11-17.key）は
+※「すてんな」フォルダ内の鍵ファイル（ssh-key-2026-11-17.key）は
   削除・移動せず保管しておくこと。
 ※ターミナルを閉じてもサーバーは24時間バックグラウンドで稼働し続けます。
 
@@ -40,17 +40,17 @@ ssh -i "$env:USERPROFILE\Downloads\ssh-key-2026-11-17.key" ubuntu@161.33.14.25
 Visual Studio でコードを修正した後、以下の順番でクラウドへ反映します。
 
 [手順A] Windows の PowerShell（SSHログイン前のローカル状態）でファイル送信
-$keyPath = "$env:USERPROFILE\Downloads\ssh-key-2026-11-17.key"
+$keyPath = "C:\Users\it252185\Desktop\すてんな\ssh-key-2026-11-17.key"
 $srcDir = "C:\Users\it252185\Desktop\すてんな\DiceGame\DiceGame\SOSOServer"
-scp -i $keyPath "$srcDir\*.h" "$srcDir\*.cpp" ubuntu@161.33.14.25:~/SOSOServer/
+scp -i $keyPath "$srcDir\*.h" "$srcDir\*.cpp" ubuntu@129.225.179.35:~/SOSOServer/
 
 [手順B] SSHログイン後の Ubuntu 側で再コンパイル＆再起動
 cd ~/SOSOServer && g++ -std=c++20 -O2 -pthread ServerMain.cpp SOSOServerEngine.cpp ServerNetworkManager.cpp NetworkUtils.cpp RoomManager.cpp GameRoom.cpp ServerGameLogic.cpp -o soso_server && sudo systemctl restart soso-server
 
 
 ■ 補足メモ
-・ローカル側の「GameConfig.h」の3行目に「#include <cstddef>」を
-  記載しておくと、手順Aで上書き転送した際もそのまま一発でコンパイルできます。
-・OCI コンソールからインスタンス自体を「停止(Stop)→起動(Start)」すると
-  パブリックIPが変わることがあります（OS内の sudo reboot なら変わりません）。
+・ローカル側の「GameConfig.h」の「#include <cstddef>」を維持しておくと、
+  手順Aで上書き転送した際もそのまま一発でコンパイルできます。
+・パブリックIPは OCI の「Reserved（予約済み）」として固定化済みのため、
+  インスタンスを停止(Stop)→起動(Start)しても IPアドレスは変わりません。
 ====================================================================

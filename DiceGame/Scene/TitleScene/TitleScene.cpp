@@ -14,15 +14,15 @@
 // タイトルシーンスタイル定数定義
 namespace TitleStyleConstants
 {
-    constexpr const wchar_t* MODEL_DIR_WIDE = L"Resources/Models";
-    constexpr const char* MODEL_DIR_NARROW = "Resources/Models/";
-    constexpr const char* TEX_DIR_NARROW = "Resources/Textures/";
-    constexpr const char* TITLE_LAYOUT_JSON_PATH = "Resources/Data/title_scene.json";
+    constexpr const wchar_t* MODEL_DIR_WIDE = L"Resources/Models"; // CMOモデル検索ディレクトリ（ワイド）
+    constexpr const char* MODEL_DIR_NARROW = "Resources/Models/";  // CMOモデル検索ディレクトリ（ナロー）
+    constexpr const char* TEX_DIR_NARROW = "Resources/Textures/";  // テクスチャ検索ディレクトリ
+    constexpr const char* TITLE_LAYOUT_JSON_PATH = "Resources/Data/title_scene.json"; // タイトル画面レイアウトJSONパス
 
-    constexpr const char* TAG_SOLO_BUTTON = "SoloButton";
-    constexpr const char* TAG_START_BUTTON = "StartButton";
-    constexpr const char* TAG_MULTI_BUTTON = "MultiButton";
-    constexpr const char* TAG_EXIT_BUTTON = "ExitButton";
+    constexpr const char* TAG_SOLO_BUTTON = "SoloButton";   // ソロプレイボタン識別タグ
+    constexpr const char* TAG_START_BUTTON = "StartButton"; // スタートボタン識別タグ
+    constexpr const char* TAG_MULTI_BUTTON = "MultiButton"; // マルチプレイボタン識別タグ
+    constexpr const char* TAG_EXIT_BUTTON = "ExitButton";   // ゲーム終了ボタン識別タグ
 
     constexpr float CAMERA_Z_POS = -10.0f;   // カメラのZ位置座標
     constexpr float HALF_SCALE = 0.5f;       // 中心位置算出係数
@@ -35,6 +35,9 @@ namespace TitleStyleConstants
 
 namespace
 {
+    // 文字列内のASCII大文字をすべて小文字に変換した新しい文字列を返すヘルパー関数
+    // 引数 str: 変換元の文字列
+    // 戻り値: 小文字化された文字列
     std::string ToLowerString(const std::string& str)
     {
         std::string result = str;
@@ -43,12 +46,18 @@ namespace
         return result;
     }
 
+    // 指定したスクリーン座標(x, y)が矩形領域(rect)の内側に含まれるかを判定するヘルパー関数
+    // 引数 x: 判定X座標, y: 判定Y座標, rect: 判定対象の矩形
+    // 戻り値: 矩形内であれば true
     bool IsPointInRect(LONG x, LONG y, const RECT& rect)
     {
         return (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
     }
 
-    // 3Dオブジェクトの有向境界ボックス（AABB）を投影しスクリーンの2D領域（RECT）に変換する内部ヘルパー関数
+    // 3Dオブジェクトの軸平行境界ボックス（AABB）を投影しスクリーンの2D領域（RECT）に変換する内部ヘルパー関数
+    // 引数 minBounds: AABB最小座標, maxBounds: AABB最大座標, view: ビュー行列, proj: プロジェクション行列,
+    //      screenWidth: スクリーン幅(px), screenHeight: スクリーン高さ(px)
+    // 戻り値: 投影後の2Dスクリーン矩形領域
     RECT ProjectAABBToScreen(const DirectX::SimpleMath::Vector3& minBounds,
                              const DirectX::SimpleMath::Vector3& maxBounds, const DirectX::SimpleMath::Matrix& view,
                              const DirectX::SimpleMath::Matrix& proj, float screenWidth, float screenHeight)
@@ -59,7 +68,7 @@ namespace
             DirectX::SimpleMath::Vector3(minBounds.x, maxBounds.y, minBounds.z),
             DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, minBounds.z),
             DirectX::SimpleMath::Vector3(minBounds.x, minBounds.y, maxBounds.z),
-            DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
+            DirectX::SimpleMath::Vector3(maxBounds.x, minBounds.y, maxBounds.z),
             DirectX::SimpleMath::Vector3(minBounds.x, maxBounds.y, maxBounds.z),
             DirectX::SimpleMath::Vector3(maxBounds.x, maxBounds.y, maxBounds.z),
         };
@@ -94,6 +103,7 @@ namespace
     }
 }
 
+// タイトル画面レイアウトJSONを読み込み、3D背景モデルおよび2DUIボタン配置データを構築する
 void TitleScene::LoadSceneObjects(ID3D11Device* device)
 {
     SceneData loadedData = {};
@@ -128,7 +138,7 @@ void TitleScene::LoadSceneObjects(ID3D11Device* device)
     }
 }
 
-// シーン切り替え時の初期化処理
+// シーン進入時にタイトルBGM再生・描画バッチ/エフェクト・パーティクル・JSON配置データを初期化する
 void TitleScene::OnEnter(GameContext& gameContext)
 {
     SoundManager::GetInstance().PlayBGM(BGMType::Title, true);
@@ -161,7 +171,7 @@ void TitleScene::OnEnter(GameContext& gameContext)
     LoadSceneObjects(device);
 }
 
-// 2D画像表示用の単位クワッドポリゴン描画処理
+// 単位サイズ（1x1）の板ポリゴン（クワッド）をPrimitiveBatchで2三角形として描画する
 void TitleScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const DirectX::SimpleMath::Matrix& world)
 {
     (void)context;
@@ -181,7 +191,7 @@ void TitleScene::DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const 
     m_primitiveBatch->End();
 }
 
-// テクスチャリソースの検索・ロード・キャッシュ処理
+// テクスチャ名からSRVをキャッシュ検索し、未ロードの場合はTextures/ModelsディレクトリからWIC読み込みする
 Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> TitleScene::GetOrLoadTexture(ID3D11Device* device,
                                                                               const std::string& texName)
 {
@@ -213,6 +223,7 @@ Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> TitleScene::GetOrLoadTexture(ID
     return nullptr;
 }
 
+// ソロ・マルチ・終了各ボタンのAABBをスクリーン領域へ投影し、現在のマウス座標とのホバー状態を更新する
 void TitleScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, const DirectX::SimpleMath::Matrix& view,
                                     const DirectX::SimpleMath::Matrix& projection, float screenWidth,
                                     float screenHeight)
@@ -243,6 +254,7 @@ void TitleScene::UpdateButtonStates(const DirectX::Mouse::State& mouseState, con
     m_isExitHovered = IsPointInRect(mouseState.x, mouseState.y, m_exitBtnRect);
 }
 
+// マウス左クリック時にクリックパーティクルを生成し、ソロ遷移・ロビー遷移・アプリ終了を実行する
 void TitleScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
                                   const DirectX::Mouse::State& mouseState)
 {
@@ -269,13 +281,20 @@ void TitleScene::HandleMouseClick(Imase::ISceneController<SceneId>& sceneControl
     }
 }
 
-// 毎フレームのロジック・判定更新
+// サウンド更新・パーティクル更新・デバッグ/PV用ショートカットキー・マウスボタン判定を毎フレーム更新する
 void TitleScene::Update(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext)
 {
     const float dt = static_cast<float>(gameContext.timer.GetElapsedSeconds());
     SoundManager::GetInstance().Update();
 
     m_particleManager.Update(dt);
+
+    // ビデオ用
+    if (DirectX::Keyboard::Get().GetState().IsKeyDown(DirectX::Keyboard::Keys::F9))
+    {
+        sceneController.RequestSwitch(SceneId::TrailerIntroScene);
+        return;
+    }
 
     const auto kbState = DirectX::Keyboard::Get().GetState();
     if (kbState.IsKeyDown(DirectX::Keyboard::Keys::Tab) && kbState.IsKeyDown(DirectX::Keyboard::Keys::E))
@@ -287,7 +306,7 @@ void TitleScene::Update(Imase::ISceneController<SceneId>& sceneController, GameC
     const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
-    const float aspectRatio = screenWidth / screenHeight;
+    const float aspectRatio = (screenHeight > 0.0f) ? (screenWidth / screenHeight) : (16.0f / 9.0f);
 
     const DirectX::SimpleMath::Matrix view = DirectX::SimpleMath::Matrix::CreateLookAt(
         DirectX::SimpleMath::Vector3(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS), DirectX::SimpleMath::Vector3::Zero,
@@ -304,6 +323,7 @@ void TitleScene::Update(Imase::ISceneController<SceneId>& sceneController, GameC
     HandleMouseClick(sceneController, gameContext, mouseState);
 }
 
+// 配置リスト内の3Dモデル（スカイボックスはカメラ追従＋両面描画、通常オブジェクトは背面カリング）を描画する
 void TitleScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                  const DirectX::SimpleMath::Vector3& cameraPos, const DirectX::SimpleMath::Matrix& view,
                                  const DirectX::SimpleMath::Matrix& proj) const
@@ -344,6 +364,7 @@ void TitleScene::Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonSt
     }
 }
 
+// 正射影空間に配置された2DUIボタン（ソロ・マルチ・終了）をホバーハイライト色付きで板ポリゴン描画する
 void TitleScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
                                    const DirectX::SimpleMath::Matrix& orthoView,
                                    const DirectX::SimpleMath::Matrix& orthoProj)
@@ -398,7 +419,7 @@ void TitleScene::Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* co
     }
 }
 
-// レンダリング描画処理
+// 3D背景オブジェクト・正射影2DUIボタン・クリックパーティクル・デバッグオーバーレイを順に描画する
 void TitleScene::Render(GameContext& gameContext)
 {
     ID3D11Device* device = gameContext.deviceResources.GetD3DDevice();
@@ -407,7 +428,7 @@ void TitleScene::Render(GameContext& gameContext)
     const RECT outputSize = gameContext.deviceResources.GetOutputSize();
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
-    const float aspectRatio = screenWidth / screenHeight;
+    const float aspectRatio = (screenHeight > 0.0f) ? (screenWidth / screenHeight) : (16.0f / 9.0f);
 
     const DirectX::SimpleMath::Vector3 cameraPos(0.0f, 0.0f, TitleStyleConstants::CAMERA_Z_POS);
     const DirectX::SimpleMath::Matrix perspectiveView = DirectX::SimpleMath::Matrix::CreateLookAt(

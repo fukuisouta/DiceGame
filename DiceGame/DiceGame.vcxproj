@@ -101,6 +101,7 @@
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -124,6 +125,7 @@
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -150,6 +152,7 @@
       <AdditionalOptions>/Zc:__cplusplus /ZH:SHA_256 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -178,6 +181,7 @@
       <GuardEHContMetadata>true</GuardEHContMetadata>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -199,7 +203,7 @@
     <ClInclude Include="Dice\Dice.h" />
     <ClInclude Include="Dice\KnockbackDice.h" />
     <ClInclude Include="DirectXTK_Utilities\DebugDraw.h" />
-    <ClInclude Include="DQN\SimpleDQN.h" />
+    <ClInclude Include="Framework\ScreenVideoRecorder.h" />
     <ClInclude Include="Framework\SoundManager.h" />
     <ClInclude Include="Framework\GifTexture.h" />
     <ClInclude Include="Network\DiceGameNetworkManager.h" />
@@ -207,6 +211,7 @@
     <ClInclude Include="Framework\NetworkManager.h" />
     <ClInclude Include="Network\NetworkPackets.h" />
     <ClInclude Include="Network\NetworkUI.h" />
+    <ClInclude Include="Scene\GamePlayScene\System\BehaviorMLP.h" />
     <ClInclude Include="SceneModelManager\SceneModelManager.h" />
     <ClInclude Include="Scene\EditorScene\EditorCameraController.h" />
     <ClInclude Include="Scene\EditorScene\EditorContext.h" />
@@ -266,7 +271,6 @@
     <ClInclude Include="Framework\ParticleManager.h" />
     <ClInclude Include="Scene\GamePlayScene\UI\PieceDropAnimator.h" />
     <ClInclude Include="Scene\GamePlayScene\System\PieceMovementController.h" />
-    <ClInclude Include="Scene\GamePlayScene\System\SkillManager.h" />
     <ClInclude Include="Scene\GamePlayScene\System\TurnManager.h" />
     <ClInclude Include="Scene\Lobby\LobbyScene.h" />
     <ClInclude Include="Scene\ModelTestScene\ModelTestScene.h" />
@@ -274,6 +278,7 @@
     <ClInclude Include="Scene\SceneId.h" />
     <ClInclude Include="Scene\SelectScene\SelectScene.h" />
     <ClInclude Include="Scene\TitleScene\TitleScene.h" />
+    <ClInclude Include="Scene\TrailerIntroScene\TrailerIntroScene.h" />
     <ClInclude Include="SkyBox\Skybox.h" />
     <ClInclude Include="Dice\StepDice.h" />
   </ItemGroup>
@@ -287,12 +292,14 @@
     <ClCompile Include="Dice\StepDice.cpp" />
     <ClCompile Include="DirectXTK_Utilities\DebugDraw.cpp" />
     <ClCompile Include="Framework\SceneSerializer.cpp" />
+    <ClCompile Include="Framework\ScreenVideoRecorder.cpp" />
     <ClCompile Include="Framework\SoundManager.cpp" />
     <ClCompile Include="Framework\GifTexture.cpp" />
     <ClCompile Include="Network\DiceGameNetworkManager.cpp" />
     <ClCompile Include="Network\NetworkLobbyUI.cpp" />
     <ClCompile Include="Framework\NetworkManager.cpp" />
     <ClCompile Include="Network\NetworkUI.cpp" />
+    <ClCompile Include="Scene\GamePlayScene\System\BehaviorMLP.cpp" />
     <ClCompile Include="SceneModelManager\SceneModelManager.cpp" />
     <ClCompile Include="Scene\EditorScene\EditorCameraController.cpp" />
     <ClCompile Include="Scene\EditorScene\EditorGuiPanel.cpp" />
@@ -381,7 +388,6 @@
     <ClCompile Include="Scene\GamePlayScene\Base\OriginalGamePlayScene.cpp" />
     <ClCompile Include="Framework\ParticleManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\PieceMovementController.cpp" />
-    <ClCompile Include="Scene\GamePlayScene\System\SkillManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\System\TurnManager.cpp" />
     <ClCompile Include="Scene\GamePlayScene\UI\PieceDropAnimator.cpp" />
     <ClCompile Include="Scene\Lobby\LobbyScene.cpp" />
@@ -389,6 +395,7 @@
     <ClCompile Include="Scene\Lobby\MultiSearchScene\MultiSearchScene.cpp" />
     <ClCompile Include="Scene\SelectScene\SelectScene.cpp" />
     <ClCompile Include="Scene\TitleScene\TitleScene.cpp" />
+    <ClCompile Include="Scene\TrailerIntroScene\TrailerIntroScene.cpp" />
     <ClCompile Include="SkyBox\Skybox.cpp" />
   </ItemGroup>
   <ItemGroup>

@@ -7,104 +7,40 @@
 #include "TurnManager.h"
 #include "GameLogManager.h"
 #include <vector>
+#include <algorithm>
 
 namespace
 {
+    // AI行動ログの差分検出用コマ状態スナップショット
     struct PieceSnapshot
     {
-        int x = -1;
-        int y = -1;
+        int x = -1, y = -1;
         PlayerType owner = PlayerType::Player1;
         PieceType type = PieceType::Pawn;
         int topFace = 0;
     };
 
+    // 現在の盤面上に生存している全コマの座標・所有者・種別・上面出目をスナップショットとして取得する
     std::vector<PieceSnapshot> CaptureBoardSnapshot(const DiceBattleGame& gameLogic)
     {
-        std::vector<PieceSnapshot> list = {};
+        std::vector<PieceSnapshot> list;
         for (const auto& p : gameLogic.GetPieces())
         {
-            if (!p.isActive)
+            if (p.isActive)
             {
-                continue;
+                list.push_back({p.gridX, p.gridY, p.owner, p.type, gameLogic.GetPieceTopFace(&p)});
             }
-
-            PieceSnapshot snap = {};
-            snap.x = p.gridX;
-            snap.y = p.gridY;
-            snap.owner = p.owner;
-            snap.type = p.type;
-            snap.topFace = gameLogic.GetPieceTopFace(&p);
-            list.push_back(snap);
         }
         return list;
     }
 
+    // コマ種別と出目からログ表示用のラベル文字列（「王」または「コマ[出目]」）を生成する
     std::wstring FormatPieceLabel(PieceType type, int topFace)
     {
-        if (type == PieceType::King)
-        {
-            return L"王";
-        }
-        return L"コマ[" + std::to_wstring(topFace) + L"]";
+        return (type == PieceType::King) ? L"王" : (L"コマ[" + std::to_wstring(topFace) + L"]");
     }
 
-    bool FindMovedFromPiece(const std::vector<PieceSnapshot>& boardBefore, const std::vector<PieceSnapshot>& boardAfter,
-                            PlayerType owner, PieceSnapshot& outMovedFrom)
-    {
-        for (const auto& before : boardBefore)
-        {
-            if (before.owner != owner)
-            {
-                continue;
-            }
-
-            bool stillThere = false;
-            for (const auto& after : boardAfter)
-            {
-                if (after.owner == owner && after.x == before.x && after.y == before.y)
-                {
-                    stillThere = true;
-                    break;
-                }
-            }
-            if (!stillThere)
-            {
-                outMovedFrom = before;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    bool FindMovedToPiece(const std::vector<PieceSnapshot>& boardBefore, const std::vector<PieceSnapshot>& boardAfter,
-                          PlayerType owner, PieceSnapshot& outMovedTo)
-    {
-        for (const auto& after : boardAfter)
-        {
-            if (after.owner != owner)
-            {
-                continue;
-            }
-
-            bool wasThere = false;
-            for (const auto& before : boardBefore)
-            {
-                if (before.owner == owner && before.x == after.x && before.y == after.y)
-                {
-                    wasThere = true;
-                    break;
-                }
-            }
-            if (!wasThere)
-            {
-                outMovedTo = after;
-                return true;
-            }
-        }
-        return false;
-    }
-
+    // スナップショット内から指定陣営・指定座標に一致するコマを検索し、見つかれば outFound へ格納する
     bool FindPieceAt(const std::vector<PieceSnapshot>& snapshot, PlayerType owner, int x, int y,
                      PieceSnapshot& outFound)
     {
@@ -119,27 +55,42 @@ namespace
         return false;
     }
 
+    // 移動前後のスナップショットを比較し、相手(2P)の移動・撃破・返り討ち消滅を判別してログ出力する
     void LogAIMoveDiff(const std::vector<PieceSnapshot>& boardBefore, const std::vector<PieceSnapshot>& boardAfter,
                        int stepsAfter, GameLogManager& logManager)
     {
-        PieceSnapshot movedFrom = {};
-        PieceSnapshot movedTo = {};
-        PieceSnapshot defeatedPlayerPiece = {};
+        PieceSnapshot movedFrom = {}, movedTo = {}, defeatedPlayer = {}, dummy = {};
 
-        const bool foundFrom = FindMovedFromPiece(boardBefore, boardAfter, PlayerType::Player2, movedFrom);
-        const bool foundTo = FindMovedToPiece(boardBefore, boardAfter, PlayerType::Player2, movedTo);
-        const bool foundDefeatedPlayer =
-            foundTo && FindPieceAt(boardBefore, PlayerType::Player1, movedTo.x, movedTo.y, defeatedPlayerPiece);
+        // 移動前に存在し移動後に同座標から消えた自コマを「移動元」、移動後に新たに出現した自コマを「移動先」と特定
+        for (const auto& b : boardBefore)
+        {
+            if (b.owner == PlayerType::Player2 && !FindPieceAt(boardAfter, PlayerType::Player2, b.x, b.y, dummy))
+            {
+                movedFrom = b;
+                break;
+            }
+        }
+        for (const auto& a : boardAfter)
+        {
+            if (a.owner == PlayerType::Player2 && !FindPieceAt(boardBefore, PlayerType::Player2, a.x, a.y, dummy))
+            {
+                movedTo = a;
+                break;
+            }
+        }
+
+        const bool foundFrom = (movedFrom.x >= 0);
+        const bool foundTo = (movedTo.x >= 0);
+        const bool defeated1P =
+            foundTo && FindPieceAt(boardBefore, PlayerType::Player1, movedTo.x, movedTo.y, defeatedPlayer);
 
         if (foundFrom && foundTo)
         {
             const std::wstring pieceLabel = FormatPieceLabel(movedTo.type, movedTo.topFace);
-
-            if (foundDefeatedPlayer)
+            if (defeated1P)
             {
                 const std::wstring targetLabel =
-                    L"あなたの" + FormatPieceLabel(defeatedPlayerPiece.type, defeatedPlayerPiece.topFace);
-
+                    L"あなたの" + FormatPieceLabel(defeatedPlayer.type, defeatedPlayer.topFace);
                 logManager.AddLogFormat(L"あいての%sが (%d,%d) -> (%d,%d) で%sを撃破！", pieceLabel.c_str(),
                                         movedFrom.x, movedFrom.y, movedTo.x, movedTo.y, targetLabel.c_str());
             }
@@ -149,7 +100,7 @@ namespace
                                         movedFrom.x, movedFrom.y, movedTo.x, movedTo.y, stepsAfter);
             }
         }
-        else if (foundFrom && !foundTo)
+        else if (foundFrom)
         {
             const std::wstring pieceLabel = FormatPieceLabel(movedFrom.type, movedFrom.topFace);
             logManager.AddLogFormat(L"あいての%sが攻撃を仕掛けたが返り討ちに遭い消滅！", pieceLabel.c_str());
@@ -161,55 +112,48 @@ namespace
     }
 }
 
+// 開始ターンプレイヤーおよび初期手数を設定し、テロップタイマーと履歴値を初期化する
 void TurnManager::Initialize(PlayerType initialTurn, int initialTurnCount)
 {
     m_previousTurn = initialTurn;
     m_lastKnownSteps = 0;
     m_lastKnownTurnCount = initialTurnCount;
-    m_noticeText = L"";
+    m_noticeText.clear();
     m_noticeTimer = 0.0f;
 }
 
+// 通知テロップのテキストと表示時間をセットし、ログマネージャーが指定されていればログにも記録する
 void TurnManager::TriggerNotice(const std::wstring& text, float duration, GameLogManager* logManager)
 {
     m_noticeText = text;
-    m_noticeMaxTime = duration;
-    m_noticeTimer = duration;
-
+    m_noticeMaxTime = m_noticeTimer = duration;
     if (logManager)
-    {
         logManager->AddLog(text.c_str());
-    }
 }
 
+// 通知テロップの残り表示時間タイマーを更新し、0未満にならないようクランプする
 void TurnManager::UpdateNoticeTimer(float dt)
 {
     if (m_noticeTimer > 0.0f)
     {
-        m_noticeTimer -= dt;
-        if (m_noticeTimer < 0.0f)
-        {
-            m_noticeTimer = 0.0f;
-        }
+        m_noticeTimer = (std::max)(0.0f, m_noticeTimer - dt);
     }
 }
 
+// 前フレームの手番プレイヤーと現在の手番プレイヤーを比較し、切り替わっていれば true を返す
 bool TurnManager::HasTurnChanged(PlayerType currentTurn)
 {
-    if (currentTurn != m_previousTurn)
-    {
-        m_previousTurn = currentTurn;
-        return true;
-    }
-    return false;
+    if (currentTurn == m_previousTurn)
+        return false;
+    m_previousTurn = currentTurn;
+    return true;
 }
 
+// オフライン対戦時にCPU（2P）のAI思考を更新し、歩数消費が発生した瞬間に盤面差分から行動ログを出力する
 void TurnManager::UpdateOfflineAITurn(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, GameLogManager& logManager)
 {
-    gameLogic.SetPlayerShield(PlayerType::Player2, false);
-
     const int stepsBefore = gameLogic.GetRemainingSteps();
-    const std::vector<PieceSnapshot> boardBefore = CaptureBoardSnapshot(gameLogic);
+    const auto boardBefore = CaptureBoardSnapshot(gameLogic);
 
     ai.Update(gameLogic, dt);
 
@@ -218,11 +162,11 @@ void TurnManager::UpdateOfflineAITurn(float dt, DiceBattleGame& gameLogic, DiceB
 
     if (stepsAfter < stepsBefore && stepsBefore > 0)
     {
-        const std::vector<PieceSnapshot> boardAfter = CaptureBoardSnapshot(gameLogic);
-        LogAIMoveDiff(boardBefore, boardAfter, stepsAfter, logManager);
+        LogAIMoveDiff(boardBefore, CaptureBoardSnapshot(gameLogic), stepsAfter, logManager);
     }
 }
 
+// 累計手数が進行した瞬間かつ決着前であれば、現在の進行手数と双方の陣地マス数をログへ出力する
 void TurnManager::LogTurnCompletionIfNeeded(const DiceBattleGame& gameLogic, GameLogManager& logManager)
 {
     const int nowTurnCount = gameLogic.GetCurrentTurnCount();
@@ -235,6 +179,7 @@ void TurnManager::LogTurnCompletionIfNeeded(const DiceBattleGame& gameLogic, Gam
     m_lastKnownTurnCount = nowTurnCount;
 }
 
+// 毎フレームのテロップ時間更新・手番交代検知・CPUダイス結果ログ・AI思考更新・戦況ログを一括実行する
 void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, GameLogManager& logManager,
                          bool isNetworkConnected, PlayerType myPlayerType)
 {
@@ -248,13 +193,11 @@ void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, 
         TriggerNotice(notice, TurnManagerConstants::DEFAULT_NOTICE_DURATION, &logManager);
     }
 
+    // オフライン対戦でCPU(2P)のダイス出目が確定した瞬間にログ出力
     const int currentSteps = gameLogic.GetRemainingSteps();
-    if (!isNetworkConnected && m_lastKnownSteps == 0 && currentSteps > 0)
+    if (!isNetworkConnected && m_lastKnownSteps == 0 && currentSteps > 0 && currentTurn == PlayerType::Player2)
     {
-        if (currentTurn == PlayerType::Player2)
-        {
-            logManager.AddLogFormat(L"あいてがダイスを振り【%d】が出ました", currentSteps);
-        }
+        logManager.AddLogFormat(L"あいてがダイスを振り【%d】が出ました", currentSteps);
     }
     m_lastKnownSteps = currentSteps;
 
@@ -263,6 +206,5 @@ void TurnManager::Update(float dt, DiceBattleGame& gameLogic, DiceBattleAI& ai, 
         UpdateOfflineAITurn(dt, gameLogic, ai, logManager);
     }
 
-    // ターン手数が進行した瞬間の戦況ログ出力
     LogTurnCompletionIfNeeded(gameLogic, logManager);
 }

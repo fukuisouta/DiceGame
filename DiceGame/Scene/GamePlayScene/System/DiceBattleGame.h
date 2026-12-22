@@ -23,8 +23,10 @@
 namespace DiceBattleConstants
 {
     constexpr int DEFAULT_BOARD_WIDTH = 9;             // 盤面の横幅マス数
-    constexpr int DEFAULT_BOARD_HEIGHT = 9;            // 盤面の縦幅マス数
-    constexpr int MAX_TURNS = 20;                      // 1ゲームの最大手数（先手・後手の両方が動かしきって1手）
+    constexpr int DEFAULT_BOARD_HEIGHT = 8;            // 盤面の縦幅マス数
+    constexpr int MAX_TURNS = 30;                      // 1ゲームの最大手数（先手・後手の両方が動かしきって1手）
+    constexpr int POINTS_PER_TILE = 1;                 // 塗りマス1つあたりの得点（アドバンスモード用）
+    constexpr int POINTS_PER_KILL = 10;                // 1キルあたりの加算得点（アドバンスモード用）
     constexpr size_t MAX_SYNC_PIECES = 10;             // 同期パケットに格納する最大コマ数
     constexpr int MIN_STEP_VALUE = 1;                  // 歩数ダイス最小出目
     constexpr int MAX_STEP_VALUE = 3;                  // 歩数ダイス最大出目
@@ -199,15 +201,10 @@ public:
         m_remainingSteps = steps;
     }
 
-    void SetPlayerShield(PlayerType player, bool isShielded)
+    // 互換維持用（スキルカード撤廃に伴い常にfalse）
+    bool IsPlayerShielded(PlayerType) const
     {
-        m_isShielded[player] = isShielded;
-    }
-
-    bool IsPlayerShielded(PlayerType player) const
-    {
-        const auto it = m_isShielded.find(player);
-        return (it != m_isShielded.end()) ? it->second : false;
+        return false;
     }
 
     bool IsAdvanceMode() const
@@ -215,16 +212,8 @@ public:
         return m_isAdvanceMode;
     }
 
-    void SetAdvanceMode(bool isAdvance)
-    {
-        m_isAdvanceMode = isAdvance;
-    }
-
-    // 指定プレイヤーに撃破済みの一般コマが存在するかを返す関数
-    bool HasDeadPiece(PlayerType player) const;
-
-    // 指定プレイヤーの撃破済み一般コマを空きマスへ蘇生させる関数
-    bool RevivePieceAt(PlayerType player, int targetX, int targetY);
+    // アドバンスモード（陣地色塗りあり）とオリジナルモード（色塗りなし）を切り替える関数
+    void SetAdvanceMode(bool isAdvance);
 
     const StepDice* GetStepDiceInstance() const
     {
@@ -337,14 +326,17 @@ public:
         }
     }
 
-    void RemovePieceAt(int x, int y);
+   void RemovePieceAt(int x, int y, int impactFromX = -1, int impactFromY = -1);
     void AddPieceAt(int x, int y, PlayerType owner, PieceType type, int topValue);
 
-    // --- 陣地塗り・20ターン制ルール用アクセサ ---
+    // --- 陣地塗り（アドバンス専用）・キルポイント・ターン制ルール用アクセサ ---
 
-    // 指定マスの塗りカラーを取得する関数
     TileColor GetTileColor(int x, int y) const
     {
+        if (!m_isAdvanceMode)
+        {
+            return TileColor::None;
+        }
         if (y < 0 || y >= static_cast<int>(m_tileColors.size()))
         {
             return TileColor::None;
@@ -356,9 +348,12 @@ public:
         return m_tileColors[y][x];
     }
 
-    // 指定プレイヤーの現在の塗りマス数を集計する関数
     int GetPaintedTileCount(PlayerType player) const
     {
+        if (!m_isAdvanceMode)
+        {
+            return 0;
+        }
         const TileColor target = (player == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
         int count = 0;
         for (const auto& row : m_tileColors)
@@ -374,47 +369,50 @@ public:
         return count;
     }
 
-    // 現在の完了手数（0〜20）を取得する関数
+    int GetKillCount(PlayerType player) const
+    {
+        const auto it = m_killCounts.find(player);
+        return (it != m_killCounts.end()) ? it->second : 0;
+    }
+
+    int GetKillScore(PlayerType player) const
+    {
+        return GetKillCount(player) * DiceBattleConstants::POINTS_PER_KILL;
+    }
+
+    int GetTotalScore(PlayerType player) const
+    {
+        return GetPaintedTileCount(player) * DiceBattleConstants::POINTS_PER_TILE + GetKillScore(player);
+    }
+
     int GetCurrentTurnCount() const
     {
         return m_turnCount;
     }
 
-    // 残り手数（20〜0）を取得する関数
     int GetRemainingTurns() const
     {
         return (std::max)(0, DiceBattleConstants::MAX_TURNS - m_turnCount);
     }
 
-    // 盤面全体の塗りカラー配列を取得する関数（GridField::Render 連携用）
     const std::vector<std::vector<TileColor>>& GetTileColors() const
     {
         return m_tileColors;
     }
 
 private:
-    // 所有者とコマ種別に対応するCMOモデルファイルパスを返すヘルパー関数
     static std::string GetPieceModelPath(PlayerType owner, PieceType type);
 
-    // 歩数ダイス投擲アニメーションおよび着地時の出目確定を更新する関数
     void UpdateStepDiceRoll(float dt);
-
-    // 全盤面コマの転がり補間アニメーションおよび選択中発光を更新する関数
     void UpdatePiecesAnimation(float dt);
-
-    // コマの移動開始位置・目標回転姿勢の補間セットアップを行う関数
     void StartPieceRollAnimation(BoardPiece& piece, int fromX, int fromY, int toX, int toY) const;
-
-    // 敵コマ存在時の戦闘勝敗を解決する関数
     void ResolveBattle(BoardPiece& attacker, BoardPiece& defender, int targetX, int targetY);
-
-    // 王または全滅による即時ゲーム終了条件を判定する関数
     void CheckGameEndConditions();
 
-    // 指定マスをプレイヤーのカラーで塗る関数（他カラーの上書き可）
+    // 指定マスをプレイヤーのカラーで塗る関数（アドバンスモード時のみ有効）
     void PaintTile(int x, int y, PlayerType owner);
 
-    // ターン交代と20手到達時の強制終了・塗りマス数勝敗判定を行う関数
+    // ターン交代とMAX_TURNS到達時の勝敗判定を行う関数
     void AdvanceTurnAndCheckLimit();
 
 private:
@@ -425,12 +423,13 @@ private:
     int m_boardHeight = DiceBattleConstants::DEFAULT_BOARD_HEIGHT;
 
     std::vector<BoardPiece> m_pieces = {};
-    std::vector<std::vector<TileColor>> m_tileColors = {}; // 各マスの陣地カラー
+    std::vector<std::vector<TileColor>> m_tileColors = {};
+    std::unordered_map<PlayerType, int> m_killCounts = {};
     StepDice m_stepDice = {};
 
-    PlayerType m_firstTurnPlayer = PlayerType::Player1; // 先攻プレイヤー
+    PlayerType m_firstTurnPlayer = PlayerType::Player1;
     PlayerType m_currentTurn = PlayerType::Player1;
-    int m_turnCount = 0; // 先攻・後手の両方が動かしきった手数（20で強制終了）
+    int m_turnCount = 0;
     int m_remainingSteps = 0;
     bool m_isWaitingForRoll = false;
     bool m_hasRolledThisTurn = false;
@@ -447,8 +446,7 @@ private:
     bool m_isDraw = false;
     PlayerType m_winner = PlayerType::Player1;
 
-    std::unordered_map<PlayerType, bool> m_isShielded = {};
-    bool m_isAdvanceMode = true;
+    bool m_isAdvanceMode = false; // false = Original(色塗りなし), true = Advance(色塗りあり)
 
     int m_cursorX = 0;
     int m_cursorY = 0;

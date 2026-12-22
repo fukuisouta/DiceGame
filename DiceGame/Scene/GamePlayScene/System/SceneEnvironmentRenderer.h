@@ -24,30 +24,32 @@ public:
     SceneEnvironmentRenderer() = default;
     ~SceneEnvironmentRenderer() = default;
 
-    // JSONファイルから配置データを読み込み、モデル生成およびカメラボタン座標を同期する関数
+    // JSONファイルから配置データを読み込み、3Dモデル生成およびカメラボタン座標を同期する
     void LoadFromJson(GameContext& gameContext, const std::string& filePath, GamePlayUIController& uiController);
 
-    // 読み込み済み背景オブジェクト一式の3D描画を行う関数
+    // 読み込み済み背景オブジェクト一式の3D描画を行う
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, const DirectX::SimpleMath::Matrix& view,
                 const DirectX::SimpleMath::Matrix& proj) const;
 
-    // 読み込み済み背景オブジェクトリストをクリアする関数
-    void Clear();
+    // 読み込み済み背景オブジェクトリストをクリアする
+    void Clear()
+    {
+        m_loadedObjects.clear();
+    }
 
 private:
     using SceneObjectEntry = decltype(SceneData::objects)::value_type;
 
-    // タグ文字列（大文字小文字無視）がカメラオブジェクトを示すかを判定するヘルパー関数
+    // タグ文字列（大文字小文字無視）がカメラオブジェクトを示すかを判定する
     static bool IsCameraTag(const std::string& tag);
 
-    // 単一のオブジェクト配置データから3Dモデルまたはプリミティブを構築してリストへ追加する関数
+    // 単一の配置データからCMOモデルまたはプリミティブを構築しリストへ追加する
     void CreatePlacedObject(ID3D11Device* device, ID3D11DeviceContext* context, DirectX::EffectFactory& fx,
                             const SceneObjectEntry& objData, GamePlayUIController& uiController, float orthoWidth,
                             float orthoHeight, float screenWidth, float screenHeight);
 
-    // 配置オブジェクトのスケール・回転・平行移動からワールド変換行列を算出するヘルパー関数
+    // 配置オブジェクトのスケール・回転・平行移動からワールド変換行列を算出する
     static DirectX::SimpleMath::Matrix CalcObjectWorldMatrix(const PlacedObject& obj);
 
-private:
-    std::vector<PlacedObject> m_loadedObjects = {}; // 読み込み済み背景オブジェクト一覧
+    std::vector<PlacedObject> m_loadedObjects; // 読み込み済み背景オブジェクト一覧
 };

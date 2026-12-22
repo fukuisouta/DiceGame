@@ -28,7 +28,7 @@ namespace LogConstants
 {
     constexpr size_t FORMAT_BUFFER_SIZE = 512; // ログフォーマット用バッファサイズ
     constexpr size_t STATUS_BUFFER_SIZE = 128; // ステータスバー文字列用バッファサイズ
-    constexpr int DEFAULT_MAX_TURNS = 20;      // デフォルト最大手数
+    constexpr int DEFAULT_MAX_TURNS = 30;      // デフォルト最大手数
 }
 
 // 対戦行動ログの蓄積・チャット吹き出し表示およびUIボタン管理クラス
@@ -77,7 +77,8 @@ public:
     void Render(ID3D11DeviceContext* context, DirectX::CommonStates& states, Imase::DebugRenderer& debugRenderer,
                 DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor, DirectX::BasicEffect* effectColor,
                 float screenWidth, float screenHeight, int currentTurn = 0,
-                int maxTurns = LogConstants::DEFAULT_MAX_TURNS, int p1PaintedTiles = 0, int p2PaintedTiles = 0);
+                int maxTurns = LogConstants::DEFAULT_MAX_TURNS, int p1PaintedTiles = 0, int p2PaintedTiles = 0,
+                bool showPaintedTiles = true);
 
     // ログ開閉UIボタンを描画する関数
     void RenderButton(ID3D11DeviceContext* context, DirectX::PrimitiveBatch<DirectX::VertexPositionTexture>* batch,
@@ -150,7 +151,7 @@ private:
     // ヘッダー・戦況ステータス・各吹き出し内テキストを描画するヘルパー関数
     void RenderTexts(Imase::DebugRenderer& debugRenderer, const PanelBounds& bounds,
                      const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn, int maxTurns,
-                     int p1PaintedTiles, int p2PaintedTiles) const;
+                     int p1PaintedTiles, int p2PaintedTiles, bool showPaintedTiles) const;
 
 private:
     std::vector<LogEntry> m_logs = {};   // チャットログ履歴

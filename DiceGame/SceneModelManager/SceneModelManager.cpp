@@ -12,25 +12,26 @@ namespace SceneModelStyleConstants
     constexpr const wchar_t* MODEL_DIR_WIDE = L"Resources/Models"; // CMOモデル検索ディレクトリ
     constexpr size_t VECTOR3_ELEMENT_COUNT = 3;                    // 3次元ベクトルJSON配列要素数
 
-    constexpr const char* KEY_OBJECTS = "objects";
-    constexpr const char* KEY_CMO_FILE_NAME = "cmoFileName";
-    constexpr const char* KEY_MODEL_NAME = "modelName";
-    constexpr const char* KEY_NAME = "name";
-    constexpr const char* KEY_TAG = "tag";
-    constexpr const char* KEY_POSITION = "position";
-    constexpr const char* KEY_ROTATION = "rotation";
-    constexpr const char* KEY_SCALE = "scale";
+    constexpr const char* KEY_OBJECTS = "objects";           // オブジェクト配列JSONキー名
+    constexpr const char* KEY_CMO_FILE_NAME = "cmoFileName"; // CMOファイル名JSONキー名
+    constexpr const char* KEY_MODEL_NAME = "modelName";      // モデル名JSONキー名（フォールバック用）
+    constexpr const char* KEY_NAME = "name";                 // オブジェクト表示名JSONキー名
+    constexpr const char* KEY_TAG = "tag";                   // 識別タグJSONキー名
+    constexpr const char* KEY_POSITION = "position";         // 座標JSONキー名
+    constexpr const char* KEY_ROTATION = "rotation";         // 回転角JSONキー名
+    constexpr const char* KEY_SCALE = "scale";               // スケールJSONキー名
 
-    constexpr const char* DEFAULT_TAG = "Default";
+    constexpr const char* DEFAULT_TAG = "Default"; // タグ未指定時のデフォルトタグ名
 }
 
-// 初期化
+// 共通エフェクトファクトリを生成し、CMOモデル・テクスチャ検索ディレクトリを設定する
 void SceneModelManager::Initialize(ID3D11Device* device)
 {
     m_fxFactory = std::make_unique<DirectX::EffectFactory>(device);
     m_fxFactory->SetDirectory(SceneModelStyleConstants::MODEL_DIR_WIDE);
 }
 
+// JSONオブジェクト内の指定キーが3要素の数値配列であるか検証し、Vector3として抽出する
 bool SceneModelManager::ParseVector3FromJson(const nlohmann::json& item, const char* key,
                                              DirectX::SimpleMath::Vector3& outVec)
 {
@@ -45,6 +46,7 @@ bool SceneModelManager::ParseVector3FromJson(const nlohmann::json& item, const c
     return true;
 }
 
+// JSONの1要素からトランスフォーム・メタ情報を読み取り、対応するCMO3Dモデルを生成して返す
 PlacedObject SceneModelManager::CreatePlacedObjectFromJson(ID3D11Device* device, const nlohmann::json& item) const
 {
     PlacedObject obj = {};
@@ -73,7 +75,7 @@ PlacedObject SceneModelManager::CreatePlacedObjectFromJson(ID3D11Device* device,
     return obj;
 }
 
-// JSONからのモデル配置データ読み込み
+// 指定JSONファイルを開いてパースし、"objects"配列内の全ステージオブジェクトを構築・登録する
 bool SceneModelManager::LoadFromJson(ID3D11Device* device, const std::string& filePath)
 {
     m_placedObjects.clear();
@@ -84,21 +86,28 @@ bool SceneModelManager::LoadFromJson(ID3D11Device* device, const std::string& fi
         return false;
     }
 
-    nlohmann::json j = {};
-    file >> j;
-
-    if (j.contains(SceneModelStyleConstants::KEY_OBJECTS) && j[SceneModelStyleConstants::KEY_OBJECTS].is_array())
+    try
     {
-        for (const auto& item : j[SceneModelStyleConstants::KEY_OBJECTS])
+        nlohmann::json j = {};
+        file >> j;
+
+        if (j.contains(SceneModelStyleConstants::KEY_OBJECTS) && j[SceneModelStyleConstants::KEY_OBJECTS].is_array())
         {
-            m_placedObjects.push_back(CreatePlacedObjectFromJson(device, item));
+            for (const auto& item : j[SceneModelStyleConstants::KEY_OBJECTS])
+            {
+                m_placedObjects.push_back(CreatePlacedObjectFromJson(device, item));
+            }
         }
+    }
+    catch (...)
+    {
+        return false;
     }
 
     return true;
 }
 
-// レンダリング描画処理
+// 保持している全配置オブジェクトのワールド行列（SRT順）を計算し、3Dモデルを一括描画する
 void SceneModelManager::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                                const DirectX::SimpleMath::Matrix& view,
                                const DirectX::SimpleMath::Matrix& projection) const

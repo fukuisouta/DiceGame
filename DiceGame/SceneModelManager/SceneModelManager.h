@@ -98,9 +98,13 @@ public:
 
 private:
     // JSONオブジェクト内の指定キーから3次元ベクトル（X, Y, Z）を抽出するヘルパー関数
+    // 引数 item: 検索対象のJSONオブジェクト, key: 取得対象のキー名, outVec: 抽出した3次元ベクトルの出力先
+    // 戻り値: 有効な3要素配列として取得できた場合は true
     static bool ParseVector3FromJson(const nlohmann::json& item, const char* key, DirectX::SimpleMath::Vector3& outVec);
 
     // JSONの1要素からPlacedObjectおよびCMOモデルを生成するヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ, item: 1オブジェクト分のJSONデータ
+    // 戻り値: 生成・構築された PlacedObject インスタンス
     PlacedObject CreatePlacedObjectFromJson(ID3D11Device* device, const nlohmann::json& item) const;
 
 private:

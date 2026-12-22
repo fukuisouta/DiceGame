@@ -5,21 +5,25 @@
 //--------------------------------------------------------------------------------------
 #include "pch.h"
 #include "SceneSerializer.h"
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
-#include <filesystem>
 #include "nlohmann/json.hpp"
 
+// ============================================================================
 // JSONシリアライズ・デシリアライズ用定数定義
+// ============================================================================
 namespace SerializerConstants
 {
-    constexpr int JSON_INDENT_SPACES = 4;       // JSONファイル出力時の整形用インデントスペース数
-    constexpr size_t VECTOR3_ELEMENT_COUNT = 3; // 3次元ベクトル成分数 (X, Y, Z)
+    constexpr int JSON_INDENT_SPACES = 4;       // JSONファイル出力時の整形インデント幅（スペース数）
+    constexpr size_t VECTOR3_ELEMENT_COUNT = 3; // 3次元ベクトル配列の要素数（X, Y, Z）
 }
 
 namespace
 {
-    // 単一のObjectTransformをJSONオブジェクトへ変換するヘルパー
+    //----------------------------------------------------------------------------------
+    // 単一のObjectTransform構造体をnlohmann::jsonオブジェクトへ変換する
+    //----------------------------------------------------------------------------------
     nlohmann::json SerializeObject(const ObjectTransform& obj)
     {
         nlohmann::json objJson = nlohmann::json::object();
@@ -30,6 +34,7 @@ namespace
         objJson["scale"] = {obj.scale.x, obj.scale.y, obj.scale.z};
         objJson["collisionScale"] = {obj.collisionScale.x, obj.collisionScale.y, obj.collisionScale.z};
 
+        // 物理演算コンポーネントのシリアライズ
         nlohmann::json rbJson = nlohmann::json::object();
         rbJson["enabled"] = obj.rigidBody.enabled;
         rbJson["useGravity"] = obj.rigidBody.useGravity;
@@ -41,7 +46,9 @@ namespace
         return objJson;
     }
 
-    // JSONオブジェクトから指定キーの3次元ベクトルを安全に取得するヘルパー
+    //----------------------------------------------------------------------------------
+    // JSONオブジェクト内の指定キーから3次元ベクトルを安全に読み取る（型・要素数チェック付き）
+    //----------------------------------------------------------------------------------
     void ParseVector3(const nlohmann::json& parentJson, const char* key, DirectX::SimpleMath::Vector3& outVec)
     {
         if (parentJson.contains(key) && parentJson[key].is_array() &&
@@ -52,7 +59,9 @@ namespace
         }
     }
 
-    // 単一のJSONオブジェクトからObjectTransformを復元するヘルパー
+    //----------------------------------------------------------------------------------
+    // 単一のJSONオブジェクトからObjectTransform構造体を復元する（欠損キーはデフォルト値を使用）
+    //----------------------------------------------------------------------------------
     ObjectTransform DeserializeObject(const nlohmann::json& objJson)
     {
         ObjectTransform obj = {};
@@ -64,6 +73,7 @@ namespace
         ParseVector3(objJson, "scale", obj.scale);
         ParseVector3(objJson, "collisionScale", obj.collisionScale);
 
+        // 物理演算コンポーネントの復元
         if (objJson.contains("rigidBody") && objJson["rigidBody"].is_object())
         {
             const auto& rbJson = objJson["rigidBody"];
@@ -77,10 +87,12 @@ namespace
         return obj;
     }
 
-    // 保存先ファイルの親ディレクトリが存在しない場合に作成するヘルパー
+    //----------------------------------------------------------------------------------
+    // 保存先ファイルの親ディレクトリが存在しない場合に自動作成する
+    //----------------------------------------------------------------------------------
     bool EnsureParentDirectory(const std::string& filePath)
     {
-        std::filesystem::path parentPath = std::filesystem::path(filePath).parent_path();
+        const std::filesystem::path parentPath = std::filesystem::path(filePath).parent_path();
         if (parentPath.empty())
         {
             return true;
@@ -98,6 +110,9 @@ namespace
     }
 }
 
+//--------------------------------------------------------------------------------------
+// シーン全体のJSONファイル書き出し
+//--------------------------------------------------------------------------------------
 bool SceneSerializer::SaveToJson(const std::string& filePath, const SceneData& sceneData)
 {
     nlohmann::json root = nlohmann::json::object();
@@ -119,10 +134,14 @@ bool SceneSerializer::SaveToJson(const std::string& filePath, const SceneData& s
         return false;
     }
 
+    // 4スペースインデントで整形出力し、書き込み完了状態を検証
     file << std::setw(SerializerConstants::JSON_INDENT_SPACES) << root << std::endl;
-    return true;
+    return file.good();
 }
 
+//--------------------------------------------------------------------------------------
+// JSONファイルからのシーン全体読み込み・復元
+//--------------------------------------------------------------------------------------
 bool SceneSerializer::LoadFromJson(const std::string& filePath, SceneData& outSceneData)
 {
     std::ifstream file(filePath);
@@ -131,6 +150,7 @@ bool SceneSerializer::LoadFromJson(const std::string& filePath, SceneData& outSc
         return false;
     }
 
+    // 構文エラーのある不正JSONファイルでもクラッシュしないよう例外を捕捉
     nlohmann::json root = nlohmann::json::object();
     try
     {
@@ -145,9 +165,13 @@ bool SceneSerializer::LoadFromJson(const std::string& filePath, SceneData& outSc
 
     if (root.contains("objects") && root["objects"].is_array())
     {
+        outSceneData.objects.reserve(root["objects"].size());
         for (const auto& objJson : root["objects"])
         {
-            outSceneData.objects.push_back(DeserializeObject(objJson));
+            if (objJson.is_object())
+            {
+                outSceneData.objects.push_back(DeserializeObject(objJson));
+            }
         }
     }
 

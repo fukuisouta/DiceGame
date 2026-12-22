@@ -20,6 +20,7 @@ namespace SkyboxStyleConstants
     constexpr const char* SEMANTIC_POSITION = "POSITION";             // 頂点位置セマンティクス名
 }
 
+// スカイボックス用立方体の頂点バッファ・インデックスバッファ・WVP定数バッファを生成する
 bool Skybox::CreateBuffers(ID3D11Device* device)
 {
     const Vertex vertices[SkyboxStyleConstants::CUBE_VERTEX_COUNT] = {
@@ -80,6 +81,7 @@ bool Skybox::CreateBuffers(ID3D11Device* device)
     return true;
 }
 
+// HLSLファイルから頂点・ピクセルシェーダーをコンパイルし、頂点入力レイアウトを生成する
 bool Skybox::CreateShadersAndLayout(ID3D11Device* device)
 {
     Microsoft::WRL::ComPtr<ID3DBlob> vsBlob = nullptr;
@@ -124,6 +126,7 @@ bool Skybox::CreateShadersAndLayout(ID3D11Device* device)
     return true;
 }
 
+// DDSキューブマップテクスチャの読み込みおよびサンプラー・深度無効書き込み・両面描画ステートを生成する
 bool Skybox::CreateTextureAndStates(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
 {
     if (FAILED(DirectX::CreateDDSTextureFromFile(device, cubeMapTexturePath, nullptr, m_textureSRV.GetAddressOf())))
@@ -161,7 +164,7 @@ bool Skybox::CreateTextureAndStates(ID3D11Device* device, const wchar_t* cubeMap
     return true;
 }
 
-// 初期化処理
+// バッファ・シェーダー・キューブマップテクスチャおよび描画ステートの全初期化を順次実行する
 bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
 {
     if (!CreateBuffers(device))
@@ -179,7 +182,7 @@ bool Skybox::Initialize(ID3D11Device* device, const wchar_t* cubeMapTexturePath)
     return true;
 }
 
-// 描画処理
+// カメラ中心座標にスカイボックス立方体を配置し、最遠景（深度書き込みなし）として描画する
 void Skybox::Render(ID3D11DeviceContext* context, const DirectX::XMFLOAT4X4& viewMatrix,
                     const DirectX::XMFLOAT4X4& projectionMatrix, const DirectX::XMFLOAT3& cameraPosition) const
 {
@@ -211,6 +214,8 @@ void Skybox::Render(ID3D11DeviceContext* context, const DirectX::XMFLOAT4X4& vie
 
     context->DrawIndexed(m_indexCount, 0, 0);
 
+    ID3D11ShaderResourceView* nullSRV[1] = {nullptr};
+    context->PSSetShaderResources(0, 1, nullSRV);
     context->OMSetDepthStencilState(nullptr, 0);
     context->RSSetState(nullptr);
 }

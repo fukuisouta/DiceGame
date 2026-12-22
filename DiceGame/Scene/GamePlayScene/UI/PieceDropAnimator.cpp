@@ -1,4 +1,4 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: PieceDropAnimator.cpp
 // 作成者: 福井爽太
 // 概要: ゲーム開始時にコマが上空から回転しながら盤面へ着地する演出アニメータークラスの実装
@@ -9,6 +9,7 @@
 #include <cmath>
 #include <algorithm>
 
+// 既存の登録状態をクリアし、盤面配列内の有効な全コマを落下演出対象として一括登録する
 void PieceDropAnimator::RegisterPieces(const std::vector<BoardPiece>& pieces, float dropHeight)
 {
     Clear();
@@ -21,6 +22,7 @@ void PieceDropAnimator::RegisterPieces(const std::vector<BoardPiece>& pieces, fl
     }
 }
 
+// 単体コマの落下開始高度・ランダム開始遅延・ランダム回転軸・90度単位の最終目標姿勢を設定して登録する
 void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::SimpleMath::Vector3& targetPos,
                                  float dropHeight)
 {
@@ -41,7 +43,14 @@ void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::Simp
     state.delay = delayDist(rng);
 
     DirectX::SimpleMath::Vector3 axis(rotDist(rng), rotDist(rng), rotDist(rng));
-    axis.Normalize();
+    if (axis.LengthSquared() > 0.0f)
+    {
+        axis.Normalize();
+    }
+    else
+    {
+        axis = DirectX::SimpleMath::Vector3::UnitY;
+    }
     state.randomRotAxis = axis;
 
     const int rotXSteps = snapDist(rng);
@@ -52,6 +61,7 @@ void PieceDropAnimator::AddPiece(std::shared_ptr<Dice> dice, const DirectX::Simp
     m_dropPieces.push_back(state);
 }
 
+// 単一コマのディレイ減算およびイーズアウト補間座標・スピン回転姿勢を計算してダイスへ反映する
 void PieceDropAnimator::UpdateSinglePiece(DropPieceState& piece, float dt)
 {
     if (piece.delay > 0.0f)
@@ -89,6 +99,7 @@ void PieceDropAnimator::UpdateSinglePiece(DropPieceState& piece, float dt)
     }
 }
 
+// 登録されている全コマの落下アニメーションを1フレーム分進める
 void PieceDropAnimator::Update(float dt)
 {
     for (auto& piece : m_dropPieces)
@@ -97,6 +108,7 @@ void PieceDropAnimator::Update(float dt)
     }
 }
 
+// 登録されているすべてのコマの進行度（progress）が1.0fに到達したかを判定する
 bool PieceDropAnimator::IsFinished() const
 {
     for (const auto& piece : m_dropPieces)
@@ -109,6 +121,7 @@ bool PieceDropAnimator::IsFinished() const
     return true;
 }
 
+// 登録済みの全コマ落下状態リストを空にクリアする
 void PieceDropAnimator::Clear()
 {
     m_dropPieces.clear();

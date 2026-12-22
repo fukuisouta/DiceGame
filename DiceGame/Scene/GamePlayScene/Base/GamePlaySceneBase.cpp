@@ -105,7 +105,10 @@ void GamePlaySceneBase::SetupDropAndNetwork(GameContext& gameContext)
 
 void GamePlaySceneBase::OnEnter(GameContext& gameContext)
 {
-    SoundManager::GetInstance().PlayBGM(BGMType::Play);
+    if (!m_ai.IsAutoFastBattle())
+    {
+        SoundManager::GetInstance().PlayBGM(BGMType::Play);
+    }
 
     m_knockbackManager.Clear();
     m_hasClickedRollThisTurn = false;
@@ -116,11 +119,14 @@ void GamePlaySceneBase::OnEnter(GameContext& gameContext)
     const float screenWidth = static_cast<float>(outputSize.right - outputSize.left);
     const float screenHeight = static_cast<float>(outputSize.bottom - outputSize.top);
 
+   
     InitializeCoreSystems(device, context);
     InitializeUIAndVisuals(gameContext, device, context, screenWidth, screenHeight);
     SetupDropAndNetwork(gameContext);
 
+    m_gameLogic.SetAdvanceMode(false);
     OnModeEnter(gameContext);
+    m_ai.SetRuleMode(m_gameLogic.IsAdvanceMode() ? GameRuleMode::Advance : GameRuleMode::Original);
     m_firstTurnController.Start(gameContext);
 }
 
@@ -153,6 +159,13 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
     gameContext.networkManager.DispatchPackets();
     m_uiController.UpdateDebugAdjustment(kb, kbState);
 
+    // Ctrl + T で「再度Ctrl+Tが押されるまでAI同士で強化学習しながら超高速連戦する」モードを切り替え
+    const bool isCtrlHeld = kbState.LeftControl || kbState.RightControl;
+    if (isCtrlHeld && kb.IsKeyPressed(DirectX::Keyboard::T))
+    {
+        m_ai.ToggleAutoFastBattle();
+    }
+
     const bool isPlayer2 =
         (gameContext.networkManager.IsConnected() &&
          gameContext.networkManager.GetAssignedPlayerType() == GamePlayBaseConstants::PLAYER_ROLE_SECOND);
@@ -161,7 +174,9 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
     m_cameraManager.Update(dt, kbState, kb, isPlayer2);
     m_particleManager.Update(dt);
 
-    if (UpdateIntroPhases(dt, gameContext))
+    // 高速バトル連戦中のリスタート直後は、イントロ演出を瞬時消化して即バトルに入る
+    const float introDt = m_ai.IsAutoFastBattle() ? (dt * 60.0f) : dt;
+    if (UpdateIntroPhases(introDt, gameContext))
     {
         return;
     }
@@ -184,22 +199,41 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
         return;
     }
 
-    if (HandleDebugShortcuts(kbState, kb))
+    // 超高速バトル中は1フレームあたりの時間倍率＆反復回数を引き上げて約20倍速化
+    const bool isFastBattle = m_ai.IsAutoFastBattle();
+    const int fastSubSteps = isFastBattle ? 8 : 1;
+    const float simDt = isFastBattle ? (dt * 2.5f) : dt;
+
+    for (int step = 0; step < fastSubSteps; ++step)
     {
-        return;
+        if (HandleDebugShortcuts(kbState, kb))
+        {
+            return;
+        }
+
+        m_turnManager.Update(simDt, m_gameLogic, m_ai, m_logManager, gameContext.networkManager.IsConnected(),
+                             myPlayerType);
+
+        if (isFastBattle)
+        {
+            m_ai.Update(m_gameLogic, simDt);
+        }
+
+        if (UpdateMatchJudge(sceneController, gameContext, mouseState, mouseTracker, kb, myPlayerType))
+        {
+            return;
+        }
+
+        OnModeUpdate(simDt, gameContext);
+        m_gameLogic.Update(simDt);
+        m_field.Update(simDt);
+        m_knockbackManager.Update(simDt);
+
+        if (!isFastBattle)
+        {
+            break;
+        }
     }
-
-    m_turnManager.Update(dt, m_gameLogic, m_ai, m_logManager, gameContext.networkManager.IsConnected(), myPlayerType);
-
-    if (UpdateMatchJudge(sceneController, gameContext, mouseState, mouseTracker, kb, myPlayerType))
-    {
-        return;
-    }
-
-    OnModeUpdate(dt, gameContext);
-    m_gameLogic.Update(dt);
-    m_field.Update(dt);
-    m_knockbackManager.Update(dt);
 
     HandleJustLandedDice(gameContext);
 
@@ -208,14 +242,18 @@ void GamePlaySceneBase::Update(Imase::ISceneController<SceneId>& sceneController
         HandleGlobalUIButtons(mouseState, mouseTracker);
     }
 
-    if (m_gameLogic.GetCurrentTurn() != myPlayerType)
+    // 通常モードのみ人間プレイヤーの入力を受け付ける（Ctrl+T超高速学習中はAI同士で対戦）
+    if (!m_ai.IsAutoFastBattle())
     {
-        m_hasClickedRollThisTurn = false;
-    }
-    else
-    {
-        HandlePlayerTurnInput(gameContext, mouseState, mouseTracker, kb, kbState, screenWidth, screenHeight, isPlayer2,
-                              myPlayerType);
+        if (m_gameLogic.GetCurrentTurn() != myPlayerType)
+        {
+            m_hasClickedRollThisTurn = false;
+        }
+        else
+        {
+            HandlePlayerTurnInput(gameContext, mouseState, mouseTracker, kb, kbState, screenWidth, screenHeight,
+                                  isPlayer2, myPlayerType);
+        }
     }
 
     m_gameLogic.SetCursorPosition(m_movementController.GetCursorX(), m_movementController.GetCursorY());
@@ -240,18 +278,25 @@ bool GamePlaySceneBase::UpdateMatchJudge(Imase::ISceneController<SceneId>& scene
 {
     GameJudgeManager::Action action = GameJudgeManager::Action::None;
     const bool isAnimating = m_gameLogic.IsAnyPieceMoving() || m_knockbackManager.IsAnyActive();
-    if (!m_judgeManager || !m_judgeManager->EvaluateOrUpdate(m_gameLogic, myPlayerType, isAnimating, mouseState,
-                                                             mouseTracker, kb, &m_logManager, action))
+    const bool isMatchEnded =
+        m_judgeManager && m_judgeManager->EvaluateOrUpdate(m_gameLogic, myPlayerType, isAnimating, mouseState,
+                                                           mouseTracker, kb, &m_logManager, action);
+
+    if (!isMatchEnded)
     {
         return false;
     }
 
-    if (action == GameJudgeManager::Action::Retry)
+    // 通常対戦・高速連戦を問わず、試合決着時に必ずAIの勝敗学習とCSV/重み保存を実行する
+    m_ai.Update(m_gameLogic, static_cast<float>(gameContext.timer.GetElapsedSeconds()));
+
+    if (m_ai.ShouldAutoRestartMatch() || action == GameJudgeManager::Action::Retry)
     {
         OnEnter(gameContext);
     }
     else if (action == GameJudgeManager::Action::GoToTitle)
     {
+        m_ai.SetAutoFastBattle(false);
         sceneController.RequestSwitch(SceneId::TitleScene);
     }
     return true;
@@ -322,10 +367,10 @@ void GamePlaySceneBase::Render2DOverlays(GameContext& gameContext, ID3D11Device*
 
     m_particleManager.Render(context, screenWidth, screenHeight, gameContext.commonStates);
 
-    m_logManager.Render(context, gameContext.commonStates, gameContext.debugRenderer, m_uiController.GetColorBatch(),
+   m_logManager.Render(context, gameContext.commonStates, gameContext.debugRenderer, m_uiController.GetColorBatch(),
                         m_uiController.GetColorEffect(), screenWidth, screenHeight, m_gameLogic.GetCurrentTurnCount(),
                         DiceBattleConstants::MAX_TURNS, m_gameLogic.GetPaintedTileCount(PlayerType::Player1),
-                        m_gameLogic.GetPaintedTileCount(PlayerType::Player2));
+                        m_gameLogic.GetPaintedTileCount(PlayerType::Player2), m_gameLogic.IsAdvanceMode());
 
     if (m_turnManager.IsNoticeActive() && !isDiceViewerOpen)
     {

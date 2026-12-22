@@ -366,3 +366,6 @@ FodyWeavers.xsd
 !DXTK_BaseProject_2026/Resources/**/*.obj
 !ResourceBuild/Models/*
 !ResourceBuild/Textures/*
+
+DiceGame/Resources/Data/Matches/Original/master_experience.csv
+DiceGame/Resources/Data/Matches/Advance/master_experience.csv

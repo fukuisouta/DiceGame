@@ -57,6 +57,7 @@ public:
 
 private:
     // JSONファイルからタイトル画面の配置オブジェクト情報を読み込むヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ
     void LoadSceneObjects(ID3D11Device* device);
 
     // テクスチャのロードおよびキャッシュ管理を行うヘルパー関数
@@ -69,19 +70,27 @@ private:
     void DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context, const DirectX::SimpleMath::Matrix& world);
 
     // 各UIボタンの投影矩形およびマウスホバー状態を更新するヘルパー関数
+    // 引数 mouseState: 現在のマウス状態, view: ビュー行列, projection: プロジェクション行列,
+    //      screenWidth: スクリーン幅(px), screenHeight: スクリーン高さ(px)
     void UpdateButtonStates(const DirectX::Mouse::State& mouseState, const DirectX::SimpleMath::Matrix& view,
                             const DirectX::SimpleMath::Matrix& projection, float screenWidth, float screenHeight);
 
     // マウス左クリック時のパーティクル発生および各ボタン遷移を処理するヘルパー関数
+    // 引数 sceneController: シーンコントローラー参照, gameContext: 共有ゲームコンテキスト参照,
+    //      mouseState: 現在のマウス状態
     void HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
                           const DirectX::Mouse::State& mouseState);
 
     // 3D背景モデルおよびスカイボックスを描画するヘルパー関数
+    // 引数 context: デバイスコンテキスト, states: コモンステート参照, cameraPos: カメラ位置座標,
+    //      view: 透視投影ビュー行列, proj: 透視投影プロジェクション行列
     void Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                          const DirectX::SimpleMath::Vector3& cameraPos, const DirectX::SimpleMath::Matrix& view,
                          const DirectX::SimpleMath::Matrix& proj) const;
 
     // 2D UIボタンの板ポリゴンを描画するヘルパー関数
+    // 引数 device: Direct3D11デバイス, context: デバイスコンテキスト,
+    //      orthoView: 正射影ビュー行列, orthoProj: 正射影プロジェクション行列
     void Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
                            const DirectX::SimpleMath::Matrix& orthoView, const DirectX::SimpleMath::Matrix& orthoProj);
 

@@ -448,7 +448,7 @@ void GameLogManager::RenderBubbles(DirectX::PrimitiveBatch<DirectX::VertexPositi
 
 void GameLogManager::RenderTexts(Imase::DebugRenderer& debugRenderer, const PanelBounds& bounds,
                                  const std::vector<LayoutItem>& layoutItems, float baseOffsetY, int currentTurn,
-                                 int maxTurns, int p1PaintedTiles, int p2PaintedTiles) const
+                                 int maxTurns, int p1PaintedTiles, int p2PaintedTiles, bool showPaintedTiles) const
 {
     debugRenderer.DrawText(DirectX::SimpleMath::Vector2(bounds.panelX + ChatLogStyle::HEADER_TEXT_OFFSET_X,
                                                         bounds.panelY + ChatLogStyle::HEADER_TEXT_OFFSET_Y),
@@ -456,8 +456,18 @@ void GameLogManager::RenderTexts(Imase::DebugRenderer& debugRenderer, const Pane
 
     const int remainingTurns = (std::max)(0, maxTurns - currentTurn);
     wchar_t statusBuf[LogConstants::STATUS_BUFFER_SIZE] = {};
-    swprintf_s(statusBuf, L"【現在手数】 %d / %d手 (残り %d手)      【陣地塗り】 青(1P): %dマス  vs  赤(2P): %dマス",
-               currentTurn, maxTurns, remainingTurns, p1PaintedTiles, p2PaintedTiles);
+    if (showPaintedTiles)
+    {
+        swprintf_s(statusBuf,
+                   L"【現在手数】 %d / %d手 (残り %d手)      【陣地塗り】 青(1P): %dマス  vs  赤(2P): %dマス",
+                   currentTurn, maxTurns, remainingTurns, p1PaintedTiles, p2PaintedTiles);
+    }
+    else
+    {
+        swprintf_s(statusBuf,
+                   L"【現在手数】 %d / %d手 (残り %d手)      【ルール】 オリジナル（王撃破 / 満了時は歩兵数）",
+                   currentTurn, maxTurns, remainingTurns);
+    }
     debugRenderer.DrawText(DirectX::SimpleMath::Vector2(bounds.panelX + ChatLogStyle::STATUS_TEXT_OFFSET_X,
                                                         bounds.statusBarY + ChatLogStyle::STATUS_TEXT_OFFSET_Y),
                            ChatLogStyle::COL_STATUS_TEXT, statusBuf);
@@ -503,7 +513,7 @@ void GameLogManager::Render(ID3D11DeviceContext* context, DirectX::CommonStates&
                             Imase::DebugRenderer& debugRenderer,
                             DirectX::PrimitiveBatch<DirectX::VertexPositionColor>* batchColor,
                             DirectX::BasicEffect* effectColor, float screenWidth, float screenHeight, int currentTurn,
-                            int maxTurns, int p1PaintedTiles, int p2PaintedTiles)
+                            int maxTurns, int p1PaintedTiles, int p2PaintedTiles, bool showPaintedTiles)
 {
     if (!m_showLogWindow || batchColor == nullptr || effectColor == nullptr || !m_colorInputLayout)
     {
@@ -533,7 +543,8 @@ void GameLogManager::Render(ID3D11DeviceContext* context, DirectX::CommonStates&
     RenderBubbles(batchColor, bounds, layoutItems, baseOffsetY);
     batchColor->End();
 
-    RenderTexts(debugRenderer, bounds, layoutItems, baseOffsetY, currentTurn, maxTurns, p1PaintedTiles, p2PaintedTiles);
+    RenderTexts(debugRenderer, bounds, layoutItems, baseOffsetY, currentTurn, maxTurns, p1PaintedTiles, p2PaintedTiles,
+                showPaintedTiles);
 
     effectColor->SetWorld(DirectX::SimpleMath::Matrix::Identity);
     effectColor->SetView(DirectX::SimpleMath::Matrix::Identity);

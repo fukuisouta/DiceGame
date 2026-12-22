@@ -12,7 +12,6 @@
 
 namespace
 {
-    // 歩数（1〜3）に応じた標準ダイス回転姿勢の取得（StepDice.h の面定義と完全一致）
     DirectX::SimpleMath::Quaternion GetStepDiceQuaternion(int stepValue)
     {
         switch (stepValue)
@@ -30,7 +29,6 @@ namespace
         }
     }
 
-    // 任意回転を最も近い90度単位にスナップ補正
     DirectX::SimpleMath::Quaternion SnapToNearest90Degrees(const DirectX::SimpleMath::Quaternion& q)
     {
         const DirectX::SimpleMath::Vector3 angles = q.ToEuler();
@@ -44,7 +42,6 @@ namespace
     }
 }
 
-// スナップ姿勢から現在の上面出目を算出
 int GetFaceFromRotation(const DirectX::SimpleMath::Quaternion& rot)
 {
     DirectX::SimpleMath::Quaternion normalizedRot = rot;
@@ -64,7 +61,23 @@ std::string DiceBattleGame::GetPieceModelPath(PlayerType owner, PieceType type)
     return (type == PieceType::King) ? "Resources/Models/EKDice.cmo" : "Resources/Models/RedDice.cmo";
 }
 
-// 初期化
+void DiceBattleGame::SetAdvanceMode(bool isAdvance)
+{
+    m_isAdvanceMode = isAdvance;
+    m_tileColors.assign(m_boardHeight, std::vector<TileColor>(m_boardWidth, TileColor::None));
+
+    if (m_isAdvanceMode)
+    {
+        for (const auto& piece : m_pieces)
+        {
+            if (piece.isActive)
+            {
+                PaintTile(piece.gridX, piece.gridY, piece.owner);
+            }
+        }
+    }
+}
+
 void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 {
     m_device = device;
@@ -84,10 +97,9 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     m_justLandedSteps = 0;
     m_rollAnimTimer = 0.0f;
 
-    m_isShielded[PlayerType::Player1] = false;
-    m_isShielded[PlayerType::Player2] = false;
+    m_killCounts[PlayerType::Player1] = 0;
+    m_killCounts[PlayerType::Player2] = 0;
 
-    // 盤面の塗りカラーを未塗装で初期化
     m_tileColors.assign(m_boardHeight, std::vector<TileColor>(m_boardWidth, TileColor::None));
 
     const auto bindDiceSound = [](float volume) { SoundManager::GetInstance().PlaySE(SEType::DiceRoll, volume); };
@@ -106,14 +118,13 @@ void DiceBattleGame::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     AddPieceAt(6, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
     AddPieceAt(8, 0, PlayerType::Player2, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
 
-    AddPieceAt(0, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
-    AddPieceAt(2, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
-    AddPieceAt(4, 8, PlayerType::Player1, PieceType::King, DiceBattleConstants::DEFAULT_DICE_FACE);
-    AddPieceAt(6, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
-    AddPieceAt(8, 8, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(0, 7, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(2, 7, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(4, 7, PlayerType::Player1, PieceType::King, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(6, 7, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
+    AddPieceAt(8, 7, PlayerType::Player1, PieceType::Pawn, DiceBattleConstants::DEFAULT_DICE_FACE);
 }
 
-// 同期パケット構築
 void DiceBattleGame::BuildWorldSyncPacket(MsgWorldSync& outPacket) const
 {
     outPacket.header.size = sizeof(MsgWorldSync);
@@ -142,10 +153,8 @@ void DiceBattleGame::BuildWorldSyncPacket(MsgWorldSync& outPacket) const
     }
 }
 
-// 同期パケット適用
 void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
 {
-    // 1P（相手）のターン中のみ、ホストの歩数ダイス位置・姿勢を反映する（2P自身のターン中は自分のダイス結果を保護）
     if (!m_isWaitingForRoll && m_currentTurn == PlayerType::Player1)
     {
         const DirectX::SimpleMath::Vector3 sPos(syncData.stepDiceTransform.posX, syncData.stepDiceTransform.posY,
@@ -160,6 +169,12 @@ void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
     {
         BoardPiece& p = m_pieces[i];
         const auto& src = syncData.pieces[i];
+
+        if (p.isActive && !src.isActive)
+        {
+            const PlayerType killer = (p.owner == PlayerType::Player1) ? PlayerType::Player2 : PlayerType::Player1;
+            m_killCounts[killer]++;
+        }
 
         if (p.isActive && src.isActive && (p.gridX != src.gridX || p.gridY != src.gridY))
         {
@@ -185,7 +200,6 @@ void DiceBattleGame::ApplyWorldSyncFromHost(const MsgWorldSync& syncData)
     }
 }
 
-// 座標変換
 DirectX::SimpleMath::Vector3 DiceBattleGame::GridToWorldPosition(int gridX, int gridY) const
 {
     const float cellSize = DiceBattleConstants::CELL_SIZE;
@@ -198,7 +212,6 @@ DirectX::SimpleMath::Vector3 DiceBattleGame::GridToWorldPosition(int gridX, int 
     return DirectX::SimpleMath::Vector3(x, DiceBattleConstants::PIECE_WORLD_Y, z);
 }
 
-// ターン開始
 void DiceBattleGame::StartTurn()
 {
     if (m_isGameOver || m_isWaitingForRoll || m_hasRolledThisTurn || m_remainingSteps > 0)
@@ -234,7 +247,6 @@ void DiceBattleGame::StartTurn()
     SoundManager::GetInstance().PlaySE(SEType::DiceRoll);
 }
 
-// 固定歩数でターン開始
 void DiceBattleGame::StartTurnWithSteps(int fixedSteps)
 {
     if (m_isGameOver || m_isWaitingForRoll || m_hasRolledThisTurn || m_remainingSteps > 0)
@@ -246,7 +258,6 @@ void DiceBattleGame::StartTurnWithSteps(int fixedSteps)
     StartTurn();
 }
 
-// 即時決定
 void DiceBattleGame::SetDiceResultImmediately(int steps)
 {
     m_isWaitingForRoll = false;
@@ -368,14 +379,12 @@ void DiceBattleGame::UpdatePiecesAnimation(float dt)
     }
 }
 
-// フレーム更新処理
 void DiceBattleGame::Update(float dt)
 {
     UpdateStepDiceRoll(dt);
     UpdatePiecesAnimation(dt);
 }
 
-// 描画処理
 void DiceBattleGame::Render(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                             const DirectX::SimpleMath::Matrix& view, const DirectX::SimpleMath::Matrix& proj)
 {
@@ -393,7 +402,6 @@ void DiceBattleGame::Render(ID3D11DeviceContext* context, DirectX::CommonStates&
     }
 }
 
-// コマ取得
 const BoardPiece* DiceBattleGame::GetPieceAt(int x, int y) const
 {
     for (const auto& piece : m_pieces)
@@ -418,7 +426,6 @@ BoardPiece* DiceBattleGame::GetPieceAt(int x, int y)
     return nullptr;
 }
 
-// 表示対象ダイスインスタンスの優先検索（選択中 -> カーソル上 -> 任意の生存コマ）
 Dice* DiceBattleGame::FindTargetDiceInstance(int selectedX, int selectedY, int cursorX, int cursorY) const
 {
     if (const auto* piece = GetPieceAt(selectedX, selectedY); piece && piece->isActive && piece->diceInstance)
@@ -441,9 +448,13 @@ Dice* DiceBattleGame::FindTargetDiceInstance(int selectedX, int selectedY, int c
     return nullptr;
 }
 
-// マスの塗りカラー設定（他カラーからの上書き可能）
+// マスの塗りカラー設定（アドバンスモード時のみ有効）
 void DiceBattleGame::PaintTile(int x, int y, PlayerType owner)
 {
+    if (!m_isAdvanceMode)
+    {
+        return;
+    }
     if (y < 0 || y >= static_cast<int>(m_tileColors.size()))
     {
         return;
@@ -456,10 +467,9 @@ void DiceBattleGame::PaintTile(int x, int y, PlayerType owner)
     m_tileColors[y][x] = (owner == PlayerType::Player1) ? TileColor::Player1 : TileColor::Player2;
 }
 
-// ターン交代および20手上限チェック・塗りマス数勝敗判定
+// ターン交代およびMAX_TURNS到達時の勝敗判定
 void DiceBattleGame::AdvanceTurnAndCheckLimit()
 {
-    // 後攻プレイヤー（先攻ではない方）が動かしきった時点で「1手完了」とする
     if (m_currentTurn != m_firstTurnPlayer)
     {
         m_turnCount++;
@@ -468,22 +478,58 @@ void DiceBattleGame::AdvanceTurnAndCheckLimit()
         {
             m_isGameOver = true;
 
-            const int p1Tiles = GetPaintedTileCount(PlayerType::Player1);
-            const int p2Tiles = GetPaintedTileCount(PlayerType::Player2);
+            if (m_isAdvanceMode)
+            {
+                // アドバンスモード：塗りマス数×1pt ＋ キル数×10pt で勝敗判定
+                const int p1Score = GetTotalScore(PlayerType::Player1);
+                const int p2Score = GetTotalScore(PlayerType::Player2);
 
-            if (p1Tiles > p2Tiles)
-            {
-                m_isDraw = false;
-                m_winner = PlayerType::Player1;
-            }
-            else if (p2Tiles > p1Tiles)
-            {
-                m_isDraw = false;
-                m_winner = PlayerType::Player2;
+                if (p1Score > p2Score)
+                {
+                    m_isDraw = false;
+                    m_winner = PlayerType::Player1;
+                }
+                else if (p2Score > p1Score)
+                {
+                    m_isDraw = false;
+                    m_winner = PlayerType::Player2;
+                }
+                else
+                {
+                    m_isDraw = true;
+                }
             }
             else
             {
-                m_isDraw = true;
+                // オリジナルモード：色塗りなしのため、残存歩兵数で勝敗判定
+                int p1Pawns = 0;
+                int p2Pawns = 0;
+                for (const auto& piece : m_pieces)
+                {
+                    if (!piece.isActive || piece.type == PieceType::King)
+                    {
+                        continue;
+                    }
+                    if (piece.owner == PlayerType::Player1)
+                        p1Pawns++;
+                    else
+                        p2Pawns++;
+                }
+
+                if (p1Pawns > p2Pawns)
+                {
+                    m_isDraw = false;
+                    m_winner = PlayerType::Player1;
+                }
+                else if (p2Pawns > p1Pawns)
+                {
+                    m_isDraw = false;
+                    m_winner = PlayerType::Player2;
+                }
+                else
+                {
+                    m_isDraw = true;
+                }
             }
             return;
         }
@@ -537,7 +583,6 @@ void DiceBattleGame::StartPieceRollAnimation(BoardPiece& piece, int fromX, int f
     SoundManager::GetInstance().PlaySE(SEType::DiceRoll, DiceBattleConstants::DICE_SE_VOLUME_NORMAL);
 }
 
-// コマの移動実行
 bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
 {
     if (m_isGameOver || m_isWaitingForRoll || m_remainingSteps <= 0)
@@ -580,7 +625,6 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
     {
         ResolveBattle(*attacker, *targetPiece, toX, toY);
 
-        // バトルに勝利して目標マスへ進入できた場合、そのマスを自カラーで塗る（上書き可）
         if (attacker->isActive && attacker->gridX == toX && attacker->gridY == toY)
         {
             PaintTile(toX, toY, m_currentTurn);
@@ -590,8 +634,6 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
     {
         attacker->gridX = toX;
         attacker->gridY = toY;
-
-        // 進んだマスを自カラーで塗る（他カラーの上書き可）
         PaintTile(toX, toY, m_currentTurn);
     }
 
@@ -612,7 +654,6 @@ bool DiceBattleGame::MovePiece(int fromX, int fromY, int toX, int toY)
     return true;
 }
 
-// 対戦バトル解決
 void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, int targetX, int targetY)
 {
     const int attackerX = attacker.gridX;
@@ -620,14 +661,17 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
 
     if (IsPlayerShielded(defender.owner))
     {
-        RemovePieceAt(attackerX, attackerY);
+        RemovePieceAt(attackerX, attackerY, targetX, targetY);
+        m_killCounts[defender.owner]++;
         return;
     }
 
     if (attacker.type == PieceType::King && defender.type == PieceType::King)
     {
-        RemovePieceAt(attackerX, attackerY);
-        RemovePieceAt(targetX, targetY);
+        RemovePieceAt(attackerX, attackerY, targetX, targetY);
+        RemovePieceAt(targetX, targetY, attackerX, attackerY);
+        m_killCounts[attacker.owner]++;
+        m_killCounts[defender.owner]++;
 
         m_isGameOver = true;
         m_isDraw = true;
@@ -640,11 +684,13 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
             defender.diceInstance ? GetFaceFromRotation(defender.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
         if (defFace == DiceBattleConstants::DEFAULT_DICE_FACE)
         {
-            RemovePieceAt(attackerX, attackerY);
+            RemovePieceAt(attackerX, attackerY, targetX, targetY);
+            m_killCounts[defender.owner]++;
         }
         else
         {
-            RemovePieceAt(targetX, targetY);
+            RemovePieceAt(targetX, targetY, attackerX, attackerY);
+            m_killCounts[attacker.owner]++;
             attacker.gridX = targetX;
             attacker.gridY = targetY;
         }
@@ -657,13 +703,15 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
             attacker.diceInstance ? GetFaceFromRotation(attacker.targetRot) : DiceBattleConstants::DEFAULT_DICE_FACE;
         if (atkFace == DiceBattleConstants::DEFAULT_DICE_FACE)
         {
-            RemovePieceAt(targetX, targetY);
+            RemovePieceAt(targetX, targetY, attackerX, attackerY);
+            m_killCounts[attacker.owner]++;
             attacker.gridX = targetX;
             attacker.gridY = targetY;
         }
         else
         {
-            RemovePieceAt(attackerX, attackerY);
+            RemovePieceAt(attackerX, attackerY, targetX, targetY);
+            m_killCounts[defender.owner]++;
         }
         return;
     }
@@ -675,17 +723,17 @@ void DiceBattleGame::ResolveBattle(BoardPiece& attacker, BoardPiece& defender, i
 
     if (atkFace >= defFace)
     {
-        RemovePieceAt(targetX, targetY);
+        RemovePieceAt(targetX, targetY, attackerX, attackerY);
+        m_killCounts[attacker.owner]++;
         attacker.gridX = targetX;
         attacker.gridY = targetY;
     }
     else
     {
-        RemovePieceAt(attackerX, attackerY);
+        RemovePieceAt(attackerX, attackerY, targetX, targetY);
+        m_killCounts[defender.owner]++;
     }
 }
-
-// 全滅・終了判定
 void DiceBattleGame::CheckGameEndConditions()
 {
     if (m_isGameOver)
@@ -754,8 +802,7 @@ void DiceBattleGame::CheckGameEndConditions()
     }
 }
 
-// コマ削除
-void DiceBattleGame::RemovePieceAt(int x, int y)
+void DiceBattleGame::RemovePieceAt(int x, int y, int impactFromX, int impactFromY)
 {
     for (auto& piece : m_pieces)
     {
@@ -766,7 +813,9 @@ void DiceBattleGame::RemovePieceAt(int x, int y)
             if (m_onPieceDefeated)
             {
                 const std::string modelPath = GetPieceModelPath(piece.owner, piece.type);
-                const DirectX::SimpleMath::Vector3 attackerPos = GridToWorldPosition(m_cursorX, m_cursorY);
+                const int fromX = (impactFromX >= 0) ? impactFromX : m_cursorX;
+                const int fromY = (impactFromY >= 0) ? impactFromY : m_cursorY;
+                const DirectX::SimpleMath::Vector3 attackerPos = GridToWorldPosition(fromX, fromY);
                 const DirectX::SimpleMath::Vector3 victimPos = GridToWorldPosition(x, y);
 
                 m_onPieceDefeated(attackerPos, victimPos, modelPath);
@@ -776,7 +825,6 @@ void DiceBattleGame::RemovePieceAt(int x, int y)
     }
 }
 
-// 動的コマ追加
 void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, int topValue)
 {
     (void)topValue;
@@ -810,50 +858,4 @@ void DiceBattleGame::AddPieceAt(int x, int y, PlayerType owner, PieceType type, 
     PaintTile(x, y, owner);
 
     m_pieces.push_back(piece);
-}
-
-// 撃破済みコマ判定
-bool DiceBattleGame::HasDeadPiece(PlayerType player) const
-{
-    for (const auto& piece : m_pieces)
-    {
-        if (!piece.isActive && piece.owner == player && piece.type != PieceType::King)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-// 蘇生処理
-bool DiceBattleGame::RevivePieceAt(PlayerType player, int targetX, int targetY)
-{
-    if (GetPieceAt(targetX, targetY) != nullptr)
-    {
-        return false;
-    }
-
-    for (auto& piece : m_pieces)
-    {
-        if (!piece.isActive && piece.owner == player && piece.type != PieceType::King)
-        {
-            piece.isActive = true;
-            piece.gridX = targetX;
-            piece.gridY = targetY;
-
-            const DirectX::SimpleMath::Vector3 pos = GridToWorldPosition(targetX, targetY);
-            piece.startPos = pos;
-            piece.targetPos = pos;
-            piece.rotProgress = 1.0f;
-
-            if (piece.diceInstance)
-            {
-                piece.diceInstance->SetPosition(pos);
-            }
-
-            PaintTile(targetX, targetY, player);
-            return true;
-        }
-    }
-    return false;
 }

@@ -59,6 +59,7 @@ public:
 
 private:
     // JSONファイルから配置オブジェクト情報を読み込むヘルパー関数
+    // 引数 device: Direct3D11デバイスポインタ
     void LoadSceneObjects(ID3D11Device* device);
 
     // テクスチャのキャッシュ読み込みを行うヘルパー関数
@@ -71,30 +72,43 @@ private:
     void DrawQuadWithPrimitiveBatch(ID3D11DeviceContext* context);
 
     // オンライン対戦時のモード同期パケットを処理するヘルパー関数
+    // 引数 sceneController: シーンコントローラー参照, gameContext: 共有ゲームコンテキスト参照
+    // 戻り値: パケット受信によるシーン遷移が発生した場合は true
     bool ProcessNetworkPackets(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext);
 
     // 各UIボタンの画面矩形とマウスホバー状態を更新するヘルパー関数
+    // 引数 mouseState: 現在のマウス状態, orthoWidth: 正射影幅, orthoHeight: 正射影高さ,
+    //      screenWidth: 画面幅(px), screenHeight: 画面高さ(px)
     void UpdateButtonStates(const DirectX::Mouse::State& mouseState, float orthoWidth, float orthoHeight,
                             float screenWidth, float screenHeight);
 
     // マウス左クリック時のルール開閉・ページ送り・モード確定遷移を処理するヘルパー関数
+    // 引数 sceneController: シーンコントローラー参照, gameContext: 共有ゲームコンテキスト参照,
+    //      mouseState: 現在のマウス状態
     void HandleMouseClick(Imase::ISceneController<SceneId>& sceneController, GameContext& gameContext,
                           const DirectX::Mouse::State& mouseState);
 
     // 3D背景・スカイボックスモデルを描画するヘルパー関数
+    // 引数 context: デバイスコンテキスト, states: コモンステート参照, cameraPos: カメラ位置座標,
+    //      view: 透視投影ビュー行列, proj: 透視投影プロジェクション行列
     void Render3DObjects(ID3D11DeviceContext* context, DirectX::CommonStates& states,
                          const DirectX::SimpleMath::Vector3& cameraPos, const DirectX::SimpleMath::Matrix& view,
                          const DirectX::SimpleMath::Matrix& proj) const;
 
     // 2Dモード選択ボタンおよびルールボタンの板ポリゴンを描画するヘルパー関数
+    // 引数 device: Direct3D11デバイス, context: デバイスコンテキスト,
+    //      orthoView: 正射影ビュー行列, orthoProj: 正射影プロジェクション行列
     void Render2DUIButtons(ID3D11Device* device, ID3D11DeviceContext* context,
                            const DirectX::SimpleMath::Matrix& orthoView, const DirectX::SimpleMath::Matrix& orthoProj);
 
     // ルール説明パネルのGIFアニメーションおよび左右ページ送り矢印を描画するヘルパー関数
+    // 引数 device: Direct3D11デバイス, context: デバイスコンテキスト,
+    //      orthoView: 正射影ビュー行列, orthoProj: 正射影プロジェクション行列
     void RenderRulePanel(ID3D11Device* device, ID3D11DeviceContext* context,
                          const DirectX::SimpleMath::Matrix& orthoView, const DirectX::SimpleMath::Matrix& orthoProj);
 
     // ルール説明パネル上部のステップタイトル文字を描画するヘルパー関数
+    // 引数 debugRenderer: デバッグテキスト描画器参照, screenWidth: 画面幅(px), screenHeight: 画面高さ(px)
     void RenderGuideTexts(Imase::DebugRenderer& debugRenderer, float screenWidth, float screenHeight) const;
 
 private:

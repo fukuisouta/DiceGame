@@ -1,4 +1,4 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: SceneId.h
 //
 // シーンID
@@ -21,5 +21,7 @@ enum class SceneId : uint8_t
     OriginalGamePlayScene, 
     AdvanceGamePlayScene ,
     LobbyScene,
-    MultiSearchScene
+    MultiSearchScene,
+    //動画作成用
+    TrailerIntroScene
 };
