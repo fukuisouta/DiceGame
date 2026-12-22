@@ -6,21 +6,24 @@
 #include "ServerGameLogic.h"
 #include <cmath>
 
+// ============================================================================
+// 内部定数定義
+// ============================================================================
 namespace ServerGameLogicConstants
 {
-    constexpr uint8_t PIECE_TYPE_KING = 0;       // キング（王将）コマ種別
-    constexpr uint8_t PIECE_TYPE_PAWN = 1;       // ポーン（一般）コマ種別
-    constexpr uint8_t INITIAL_TOP_FACE = 1;      // コマ初期上面の出目
-    constexpr int INVALID_PIECE_INDEX = -1;      // コマ未発見時のインデックス
-    constexpr int MANHATTAN_STEP_UNIT = 1;       // 1歩あたりのマンハッタン距離
+    constexpr uint8_t PIECE_TYPE_KING = 0;  // キング（王将）コマ種別
+    constexpr uint8_t PIECE_TYPE_PAWN = 1;  // ポーン（一般）コマ種別
+    constexpr uint8_t INITIAL_TOP_FACE = 1; // コマ初期上面の出目
+    constexpr int INVALID_PIECE_INDEX = -1; // コマ未発見時のインデックス
+    constexpr int MANHATTAN_STEP_UNIT = 1;  // 1歩あたりのマンハッタン距離
 
-    constexpr int PLAYER2_INITIAL_ROW = 0;       // 2P側初期配置Y座標
-    constexpr int PLAYER1_INITIAL_ROW = 7;       // 1P側初期配置Y座標
-    constexpr int INITIAL_COL_PAWN_0 = 0;        // 初期配置X座標（左端ポーン）
-    constexpr int INITIAL_COL_PAWN_1 = 2;        // 初期配置X座標（左中ポーン）
-    constexpr int INITIAL_COL_KING = 4;          // 初期配置X座標（中央キング）
-    constexpr int INITIAL_COL_PAWN_2 = 6;        // 初期配置X座標（右中ポーン）
-    constexpr int INITIAL_COL_PAWN_3 = 8;        // 初期配置X座標（右端ポーン）
+    constexpr int PLAYER2_INITIAL_ROW = 0; // 2P側初期配置Y座標
+    constexpr int PLAYER1_INITIAL_ROW = 7; // 1P側初期配置Y座標
+    constexpr int INITIAL_COL_PAWN_0 = 0;  // 初期配置X座標（左端ポーン）
+    constexpr int INITIAL_COL_PAWN_1 = 2;  // 初期配置X座標（左中ポーン）
+    constexpr int INITIAL_COL_KING = 4;    // 初期配置X座標（中央キング）
+    constexpr int INITIAL_COL_PAWN_2 = 6;  // 初期配置X座標（右中ポーン）
+    constexpr int INITIAL_COL_PAWN_3 = 8;  // 初期配置X座標（右端ポーン）
 }
 
 void ServerGameLogic::Initialize(const BoardConfig& config)

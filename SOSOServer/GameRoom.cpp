@@ -15,6 +15,7 @@ bool GameRoom::AddPlayer(uint32_t clientId)
         return true;
     }
 
+    // 2人目が着席した時点でゲームを初期化し対戦状態へ遷移する
     if (m_player2Id == GameRoomConstants::INVALID_CLIENT_ID)
     {
         m_player2Id = clientId;

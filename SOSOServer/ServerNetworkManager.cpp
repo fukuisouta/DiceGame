@@ -4,20 +4,23 @@
 // 概要: ノンブロッキングTCPソケットによる複数クライアントの接続・送受信・パケット切り出し管理クラスの実装
 //--------------------------------------------------------------------------------------
 #include "ServerNetworkManager.h"
-#include <iostream>
 #include <cstring>
+#include <iostream>
 
 #ifndef _WIN32
 #include <csignal>
 #endif
 
+// ============================================================================
+// 内部定数定義
+// ============================================================================
 namespace ServerNetworkStyleConstants
 {
-    constexpr size_t PACKET_HEADER_SIZE = 4;        // PacketHeaderのサイズ（size:2B + packetType:2B）
-    constexpr size_t PACKET_TYPE_OFFSET = 2;        // PacketHeader内のpacketTypeオフセット
-    constexpr size_t RECV_TEMP_BUFFER_SIZE = 1024;  // 1回のrecv呼び出しで読み出す一時バッファサイズ
-    constexpr int WINSOCK_VERSION_MAJOR = 2;        // Winsockメジャーバージョン
-    constexpr int WINSOCK_VERSION_MINOR = 2;        // Winsockマイナーバージョン
+    constexpr size_t PACKET_HEADER_SIZE = 4;       // PacketHeaderのサイズ（size:2B + packetType:2B）
+    constexpr size_t PACKET_TYPE_OFFSET = 2;       // PacketHeader内のpacketTypeオフセット
+    constexpr size_t RECV_TEMP_BUFFER_SIZE = 1024; // 1回のrecv呼び出しで読み出す一時バッファサイズ
+    constexpr int WINSOCK_VERSION_MAJOR = 2;       // Winsockメジャーバージョン
+    constexpr int WINSOCK_VERSION_MINOR = 2;       // Winsockマイナーバージョン
 }
 
 ServerNetworkManager::~ServerNetworkManager()

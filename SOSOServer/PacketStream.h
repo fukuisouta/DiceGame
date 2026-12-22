@@ -5,20 +5,23 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <vector>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
+// ============================================================================
 // バイト配列から安全に数値を読み出す汎用デシリアライザークラス
+// ============================================================================
 class PacketDataReader
 {
 public:
-    // コンストラクタ
-    // 引数 buffer: 解析対象のバイナリバッファ参照
+    /// @brief 解析対象のバイナリバッファを指定して初期化する
+    /// @param buffer 解析対象のバイナリバッファ参照
     explicit PacketDataReader(const std::vector<uint8_t>& buffer) : m_buffer(buffer), m_offset(0) {}
 
-    // 基本データ型を1つ読み進めて取得するテンプレート関数
-    // 戻り値: 読み出した値
+    /// @brief 基本データ型を1つ読み進めて取得する
+    /// @tparam T 読み出すデータ型
+    /// @return 読み出した値（残量不足時はデフォルト値）
     template <typename T>
     T Read()
     {
@@ -31,9 +34,9 @@ public:
         return value;
     }
 
-    // 指定されたサイズ分のデータが読み込み可能か判定する関数
-    // 引数 size: チェックするバイト数
-    // 戻り値: 読み込み可能な場合 true
+    /// @brief 指定されたサイズ分のデータが読み込み可能か判定する
+    /// @param size チェックするバイト数
+    /// @return 読み込み可能な場合 true
     bool HasRemaining(size_t size = 1) const
     {
         return (m_offset + size <= m_buffer.size());

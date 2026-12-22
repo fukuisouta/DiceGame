@@ -5,14 +5,16 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "GameRoom.h"
-#include <memory>
-#include <vector>
-#include <unordered_map>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
+#include "GameRoom.h"
 
+// ============================================================================
 // ルーム管理・参加結果コード定数定義
+// ============================================================================
 namespace RoomManagerConstants
 {
     constexpr uint32_t INITIAL_ROOM_ID = 1;           // 最初に発行するルームID
@@ -21,33 +23,50 @@ namespace RoomManagerConstants
     constexpr uint8_t JOIN_RESULT_WRONG_PASSWORD = 2; // パスワード不一致
 }
 
+// ============================================================================
 // 複数の対戦ルームのライフサイクルとクライアント所属を管理するクラス
+// ============================================================================
 class RoomManager
 {
 public:
     RoomManager() = default;
     ~RoomManager() = default;
 
-    // 指定条件で新規ルームを作成しホストを1Pとして入室させる関数
+    /// @brief 指定条件で新規ルームを作成しホストを1Pとして入室させる
+    /// @param hostClientId ホストのクライアントID
+    /// @param gameMode ゲームモード（0: Original, 1: Advance）
+    /// @param isPrivate プライベート設定フラグ
+    /// @param password 3桁パスワード文字列
+    /// @param hostName ホスト表示名
+    /// @return 作成した GameRoom の共有ポインタ
     std::shared_ptr<GameRoom> CreateRoom(uint32_t hostClientId, uint8_t gameMode, bool isPrivate,
         const std::string& password, const std::string& hostName);
 
-    // 指定されたルームIDへ参加させる関数
-    // 戻り値: RoomManagerConstants::JOIN_RESULT_*
+    /// @brief 指定されたルームIDへ参加させる
+    /// @param guestClientId 参加者のクライアントID
+    /// @param roomId 参加対象ルームID
+    /// @param password 入力されたパスワード文字列
+    /// @param guestName 参加者表示名
+    /// @param outRoom 参加成功時に該当ルームを受け取る出力参照
+    /// @return RoomManagerConstants::JOIN_RESULT_*
     uint8_t JoinRoom(uint32_t guestClientId, uint32_t roomId, const std::string& password,
         const std::string& guestName, std::shared_ptr<GameRoom>& outRoom);
 
-    // 待機中（参加者募集中）のルーム一覧を取得する関数
+    /// @brief 待機中（参加者募集中）のルーム一覧を取得する
+    /// @return 待機中ルームの配列
     std::vector<std::shared_ptr<GameRoom>> GetWaitingRooms() const;
 
-    // クライアントを部屋から退出させ、空になった部屋を削除する関数
+    /// @brief クライアントを部屋から退出させ、空になった部屋を削除する
+    /// @param clientId 退出させるクライアントID
     void RemovePlayerFromRoom(uint32_t clientId);
 
-    // クライアントが所属しているルームを取得する関数
+    /// @brief クライアントが所属しているルームを取得する
+    /// @param clientId 検索対象のクライアントID
+    /// @return 所属ルームの共有ポインタ（未所属時は nullptr）
     std::shared_ptr<GameRoom> GetRoomByClientId(uint32_t clientId) const;
 
 private:
-    uint32_t m_nextRoomId = RoomManagerConstants::INITIAL_ROOM_ID;   // 次に発行するルームID
+    uint32_t m_nextRoomId = RoomManagerConstants::INITIAL_ROOM_ID;       // 次に発行するルームID
     std::unordered_map<uint32_t, std::shared_ptr<GameRoom>> m_rooms = {}; // ルームID -> GameRoomマップ
-    std::unordered_map<uint32_t, uint32_t> m_clientToRoomId = {};    // クライアントID -> 所属ルームIDマップ
+    std::unordered_map<uint32_t, uint32_t> m_clientToRoomId = {};         // クライアントID -> 所属ルームIDマップ
 };

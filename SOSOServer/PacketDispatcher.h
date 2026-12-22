@@ -5,28 +5,34 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "IPacketHandler.h"
-#include <unordered_map>
-#include <memory>
 #include <cstdint>
 #include <iostream>
+#include <memory>
+#include <unordered_map>
+#include "IPacketHandler.h"
 
+// ============================================================================
 // 受信パケットのタイプIDに応じて適切なハンドラーを実行するディスパッチャークラス
+// ============================================================================
 class PacketDispatcher
 {
 public:
     PacketDispatcher() = default;
     ~PacketDispatcher() = default;
 
-    // パケットタイプに対応する処理ハンドラーを登録する関数
-    // 引数 packetType: パケット識別ID, handler: 登録するハンドラーインスタンス
+    /// @brief パケットタイプに対応する処理ハンドラーを登録する
+    /// @param packetType パケット識別ID
+    /// @param handler 登録するハンドラーインスタンス
     void RegisterHandler(uint16_t packetType, std::shared_ptr<IPacketHandler> handler)
     {
         m_handlers[packetType] = std::move(handler);
     }
 
-    // 受信パケットに対応するハンドラーを実行する関数
-    // 引数 clientId: 送信元ID, room: 所属部屋, packetType: パケットID, body: バイナリデータ
+    /// @brief 受信パケットに対応するハンドラーを実行する
+    /// @param clientId 送信元クライアントID
+    /// @param room 所属対戦部屋の参照
+    /// @param packetType パケット識別ID
+    /// @param body バイナリデータ
     void Dispatch(uint32_t clientId, std::shared_ptr<GameRoom> room, uint16_t packetType,
         const std::vector<uint8_t>& body) const
     {

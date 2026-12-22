@@ -84,6 +84,7 @@ void RoomManager::RemovePlayerFromRoom(uint32_t clientId)
     {
         const auto& room = roomIt->second;
         room->RemovePlayer(clientId);
+        // 両プレイヤーがいなくなり終了状態になったルームを解放する
         if (room->GetState() == RoomState::Finished ||
             (room->GetPlayer1Id() == GameRoomConstants::INVALID_CLIENT_ID &&
                 room->GetPlayer2Id() == GameRoomConstants::INVALID_CLIENT_ID))

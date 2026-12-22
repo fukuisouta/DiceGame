@@ -4,29 +4,32 @@
 // 概要: 専用ゲームサーバーのメインループ・ロビー管理・対戦パケット中継を制御するエンジンクラスの実装
 //--------------------------------------------------------------------------------------
 #include "SOSOServerEngine.h"
-#include "NetworkUtils.h"
-#include "PacketType.h"
-#include <iostream>
-#include <thread>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <algorithm>
+#include <iostream>
+#include <thread>
+#include "NetworkUtils.h"
+#include "PacketType.h"
 
 #ifndef _WIN32
 #include <csignal>
 #endif
 
+// ============================================================================
+// 内部定数・文字列コピーヘルパー
+// ============================================================================
 namespace SOSOServerStyleConstants
 {
-    constexpr int MILLISECONDS_PER_SECOND = 1000;      // 1秒あたりのミリ秒数
-    constexpr uint8_t GAME_MODE_ADVANCE = 1;           // アドバンスモード識別値
-    constexpr uint8_t ASSIGNED_PLAYER1 = 1;            // 1P（ホスト）割り当て識別値
-    constexpr uint8_t ASSIGNED_PLAYER2 = 2;            // 2P（ゲスト）割り当て識別値
-    constexpr uint8_t FIRST_PLAYER_DRAW = 0;           // 先攻決め引き分け識別値
-    constexpr uint8_t FIRST_PLAYER_1P = 1;             // 先攻プレイヤー1P識別値
-    constexpr uint8_t FIRST_PLAYER_2P = 2;             // 先攻プレイヤー2P識別値
-    constexpr uint8_t JOIN_SUCCESS_FLAG = 1;           // ルーム参加成功フラグ
-    constexpr uint8_t JOIN_FAILURE_FLAG = 0;           // ルーム参加失敗フラグ
+    constexpr int MILLISECONDS_PER_SECOND = 1000; // 1秒あたりのミリ秒数
+    constexpr uint8_t GAME_MODE_ADVANCE = 1;      // アドバンスモード識別値
+    constexpr uint8_t ASSIGNED_PLAYER1 = 1;       // 1P（ホスト）割り当て識別値
+    constexpr uint8_t ASSIGNED_PLAYER2 = 2;       // 2P（ゲスト）割り当て識別値
+    constexpr uint8_t FIRST_PLAYER_DRAW = 0;      // 先攻決め引き分け識別値
+    constexpr uint8_t FIRST_PLAYER_1P = 1;        // 先攻プレイヤー1P識別値
+    constexpr uint8_t FIRST_PLAYER_2P = 2;        // 先攻プレイヤー2P識別値
+    constexpr uint8_t JOIN_SUCCESS_FLAG = 1;      // ルーム参加成功フラグ
+    constexpr uint8_t JOIN_FAILURE_FLAG = 0;      // ルーム参加失敗フラグ
 }
 
 namespace
@@ -191,6 +194,7 @@ void SOSOServerEngine::HandleJoinRoom(const PacketMessage& msg)
     resPkt.reason = reason;
     m_network.SendPacket(msg.clientId, &resPkt, sizeof(resPkt));
 
+    // 参加成功時は双方へ対戦開始通知（SC_MatchStart）を送信する
     if (reason == RoomManagerConstants::JOIN_RESULT_SUCCESS && joinedRoom)
     {
         std::cout << "-------------------------------------------" << std::endl;
@@ -225,10 +229,9 @@ void SOSOServerEngine::HandleFirstTurnRoll(const std::shared_ptr<GameRoom>& room
     {
         const int32_t p1Val = room->GetP1FirstRoll();
         const int32_t p2Val = room->GetP2FirstRoll();
-        const uint8_t firstPlayer =
-            (p1Val > p2Val) ? SOSOServerStyleConstants::FIRST_PLAYER_1P
-            : ((p2Val > p1Val) ? SOSOServerStyleConstants::FIRST_PLAYER_2P
-                : SOSOServerStyleConstants::FIRST_PLAYER_DRAW);
+        const uint8_t firstPlayer = (p1Val > p2Val) ? SOSOServerStyleConstants::FIRST_PLAYER_1P
+            : (p2Val > p1Val) ? SOSOServerStyleConstants::FIRST_PLAYER_2P
+            : SOSOServerStyleConstants::FIRST_PLAYER_DRAW;
 
         MsgFirstTurnResult resPkt = {};
         resPkt.header.size = sizeof(MsgFirstTurnResult);
@@ -240,6 +243,7 @@ void SOSOServerEngine::HandleFirstTurnRoll(const std::shared_ptr<GameRoom>& room
         m_network.SendPacket(room->GetPlayer1Id(), &resPkt, sizeof(resPkt));
         m_network.SendPacket(room->GetPlayer2Id(), &resPkt, sizeof(resPkt));
 
+        // 引き分け時の再ロールにも対応できるよう結果を送信した直後にリセットする
         room->ResetFirstTurnRolls();
     }
 }

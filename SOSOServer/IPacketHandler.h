@@ -5,19 +5,23 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <vector>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 class GameRoom;
 
-// パケット処理の抽象基底クラス (コマンドパターン)
+// ============================================================================
+// パケット処理の抽象基底クラス（コマンドパターン）
+// ============================================================================
 class IPacketHandler
 {
 public:
     virtual ~IPacketHandler() = default;
 
-    // パケット受信時に実行される処理関数
-    // 引数 clientId: 送信元クライアントID, room: 所属対戦部屋の参照, body: パケットのバイナリデータ
+    /// @brief パケット受信時に実行される処理を行う
+    /// @param clientId 送信元クライアントID
+    /// @param room 所属対戦部屋の参照
+    /// @param body パケットのバイナリデータ
     virtual void Handle(uint32_t clientId, std::shared_ptr<GameRoom> room, const std::vector<uint8_t>& body) = 0;
 };

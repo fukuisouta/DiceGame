@@ -4,27 +4,30 @@
 // 概要: ローカルマシンのIPv4アドレス取得などネットワーク関連ユーティリティクラスの実装
 //--------------------------------------------------------------------------------------
 #include "NetworkUtils.h"
-#include <iostream>
 #include <cstring>
+#include <iostream>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "Ws2_32.lib")
 #else
-#include <unistd.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netdb.h>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
 #endif
 
+// ============================================================================
+// 内部定数・プラットフォーム別IPv4取得ヘルパー
+// ============================================================================
 namespace NetworkUtilsConstants
 {
-    constexpr size_t HOST_NAME_BUFFER_SIZE = 256;          // ホスト名取得用バッファサイズ
-    constexpr const char* LOOPBACK_IP_STR = "127.0.0.1";   // ループバックIPv4アドレス
-    constexpr const char* LINK_LOCAL_PREFIX = "169.254.";  // リンクローカルアドレス接頭辞
+    constexpr size_t HOST_NAME_BUFFER_SIZE = 256;         // ホスト名取得用バッファサイズ
+    constexpr const char* LOOPBACK_IP_STR = "127.0.0.1";  // ループバックIPv4アドレス
+    constexpr const char* LINK_LOCAL_PREFIX = "169.254."; // リンクローカルアドレス接頭辞
 }
 
 namespace
@@ -103,6 +106,7 @@ std::vector<std::string> NetworkUtils::GetLocalIPAddresses()
 std::string NetworkUtils::GetPrimaryLocalIP()
 {
     const std::vector<std::string> ipList = GetLocalIPAddresses();
+    // ループバックおよびリンクローカルアドレスを除外し、LAN内の有効なIPv4を優先して返す
     for (const auto& ip : ipList)
     {
         if (ip != NetworkUtilsConstants::LOOPBACK_IP_STR &&
